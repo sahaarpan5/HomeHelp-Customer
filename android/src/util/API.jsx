@@ -1,5 +1,5 @@
 const BASE_URL = 'https://www.geniushomehelp.com/api';
-const LOCAL = 'https://q4rxnp3k-44307.inc1.devtunnels.ms/api';
+const LOCAL = 'https://bkh76w3v-7006.inc1.devtunnels.ms/api';
 
 const API = {
      SEND_OTP: `${BASE_URL}/Auth/send-otp`,
@@ -16,6 +16,7 @@ const API = {
 
     CUSTOMER_BOOKING: `${BASE_URL}/Booking`,
     CUSTOMER_MY_BOOKINGS: `${BASE_URL}/Booking/customer/my-bookings`,
+    CUSTOMER_DASHBOARD: `${BASE_URL}/Customer/dashboard`,
 };
 
 // Add more endpoints here as needed

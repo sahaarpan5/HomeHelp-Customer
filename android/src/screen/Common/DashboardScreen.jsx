@@ -59,6 +59,11 @@ const DashboardScreen = ({ navigation }) => {
     const [selectedServices, setSelectedServices] = useState([]);
     const [showCart, setShowCart] = useState(false);
 
+    const [popularServices, setPopularServices] = useState([]);
+    const [loadingPopularServices, setLoadingPopularServices] = useState(false);
+    const [onTheSpotServices, setOnTheSpotServices] = useState([]);
+    const [rebookServices, setRebookServices] = useState([]);
+
     // Animation values
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const slideAnim = useRef(new Animated.Value(30)).current;
@@ -111,84 +116,12 @@ const DashboardScreen = ({ navigation }) => {
 
 
     // Popular Services (Only 3)
-    const popularServices = [
-        {
-            id: '1',
-            name: 'Home Cleaning',
-            icon: require('../../asset/home.png'),
-            color: COLORS.gold,
-            bg: COLORS.goldFade,
-            rating: 4.9,
-            reviews: 1240,
-            price: '₹499',
-            image: require('../../asset/HomeHelp-icon.png'),
-        },
-        {
-            id: '2',
-            name: 'Bathroom Cleaning',
-            icon: require('../../asset/shower.png'),
-            color: COLORS.blue,
-            bg: COLORS.blue + '15',
-            rating: 4.8,
-            reviews: 890,
-            price: '₹399',
-            image: require('../../asset/bathrromclean-icon.png'),
-        },
-        {
-            id: '3',
-            name: 'Kitchen & Utensil cleaning',
-            icon: require('../../asset/sofa.png'),
-            color: COLORS.purple,
-            bg: COLORS.purple + '15',
-            rating: 4.7,
-            reviews: 650,
-            price: '₹599',
-            image: require('../../asset/sofaclean-icon.png'),
-        },
-    ];
 
-    const onTheSpotServices = [
 
-        {
-            id: '1',
-            name: 'Sofa Cleaning Express',
-            description: 'Same-day sofa cleaning service',
-            image: require('../../asset/sofa-clean.png'),
-            price: '₹499',
-            rating: 4.6,
-        },
-        {
-            id: '2',
-            name: 'Carpet Cleaning Pro',
-            description: 'Professional carpet cleaning in 4 hours',
-            image: require('../../asset/carpet-clean.png'),
-            price: '₹599',
-            rating: 4.8,
-        },
-    ];
+
 
     // Rebook Services
-    const rebookServices = [
-        {
-            id: '1',
-            name: 'Bathroom Cleaning',
-            provider: 'HomeHelp',
-            image: require('../../asset/bathroomclean.png'),
-            date: 'Last booked: 15 Dec 2026',
-            rating: 4.9,
-            price: '₹499',
-        },
 
-        {
-            id: '3',
-            name: 'Cooking',
-            provider: 'HomeHelp',
-            image: require('../../asset/cooking.png'),
-            date: 'Last booked: 5 Dec 2026',
-            rating: 4.7,
-            price: '₹599',
-        },
-    ];
 
 
 
@@ -364,6 +297,7 @@ const DashboardScreen = ({ navigation }) => {
         useCallback(() => {
             fetchProfile();
             fetchServices();
+            fetchCustomerDashboard();
         }, [])
     );
 
@@ -405,6 +339,41 @@ const DashboardScreen = ({ navigation }) => {
             loadCart();
         }, [])
     );
+
+
+    const fetchCustomerDashboard = async () => {
+        try {
+            setLoadingPopularServices(true);
+
+            const token = await AsyncStorage.getItem('token');
+
+            const response = await axios.get(API.CUSTOMER_DASHBOARD, {
+                headers: {
+                    Accept: '*/*',
+                    Authorization: `Bearer ${token}`,
+                },
+            });
+            console.log('Customer Dashboard API Response:', response.data);
+
+            if (response.status === 200) {
+                const data = response.data;
+
+                setPopularServices(data?.popularServices || []);
+                setOnTheSpotServices(data?.spotlightServices || []);
+                setRebookServices(data?.rebookingServices || []);
+            }
+        } catch (error) {
+            console.log(
+                'Customer Dashboard API Error:',
+                error?.response?.data || error.message
+            );
+            setPopularServices([]);
+            setOnTheSpotServices([]);
+            setRebookServices([]);
+        } finally {
+            setLoadingPopularServices(false);
+        }
+    };
 
 
     const loadCart = async () => {
@@ -1465,8 +1434,8 @@ const DashboardScreen = ({ navigation }) => {
     const renderOnTheSpotService = ({ item }) => (
         <TouchableOpacity style={styles.onTheSpotCard} >
 
-            <Image
-                source={item.image}
+            <CachedImage
+                uri={item?.serviceBannerUrl}
                 style={styles.onTheSpotImage}
                 resizeMode="cover"
             />
@@ -1488,11 +1457,11 @@ const DashboardScreen = ({ navigation }) => {
                     <Text style={styles.onTheSpotBadgeText}>On the Spot</Text>
                 </View>
                 <View style={styles.onTheSpotContent}>
-                    <Text style={styles.onTheSpotName}>{item.name}</Text>
-                    <Text style={styles.onTheSpotDescription}>{item.description}</Text>
+                    <Text style={styles.onTheSpotName}>{item.serviceName}</Text>
+
                     <View style={styles.onTheSpotFooter}>
                         <View style={styles.onTheSpotPriceRating}>
-                            <Text style={styles.onTheSpotPrice}>{item.price}</Text>
+                            <Text style={styles.onTheSpotPrice}>{item.fromPrice}</Text>
                             <View style={styles.onTheSpotRating}>
 
                                 <Image
@@ -1507,7 +1476,7 @@ const DashboardScreen = ({ navigation }) => {
 
                                     }}
                                 />
-                                <Text style={styles.onTheSpotRatingText}>{item.rating}</Text>
+                                <Text style={styles.onTheSpotRatingText}>{item.ratings}</Text>
                             </View>
                         </View>
                         <View style={styles.onTheSpotBookButton}>
@@ -1523,15 +1492,14 @@ const DashboardScreen = ({ navigation }) => {
         <TouchableOpacity style={styles.rebookCard} >
 
 
-            <Image
-                source={item.image}
+            <CachedImage
+                uri={item?.serviceBannerUrl}
                 style={styles.rebookImage}
                 resizeMode="cover"
             />
             <View style={styles.rebookContent}>
-                <Text style={styles.rebookName}>{item.name}</Text>
-                <Text style={styles.rebookProvider}>{item.provider}</Text>
-                <Text style={styles.rebookDate}>{item.date}</Text>
+                <Text style={styles.rebookName}>{item.serviceName}</Text>
+
                 <View style={styles.rebookFooter}>
                     <View style={styles.rebookRating}>
 
@@ -1547,9 +1515,9 @@ const DashboardScreen = ({ navigation }) => {
 
                             }}
                         />
-                        <Text style={styles.rebookRatingText}>{item.rating}</Text>
+                        <Text style={styles.rebookRatingText}>{item.ratings}</Text>
                     </View>
-                    <Text style={styles.rebookPrice}>{item.price}</Text>
+                    <Text style={styles.rebookPrice}>{item.fromPrice}</Text>
                 </View>
                 <View style={styles.rebookButton}>
                     <Text style={styles.rebookButtonText}>Rebook Now</Text>
@@ -1816,39 +1784,33 @@ const DashboardScreen = ({ navigation }) => {
                             <TouchableOpacity onPress={openAllServicesModal}>
                                 <Text style={styles.viewAllText}>View All</Text>
                             </TouchableOpacity>
+
                         </View>
 
-                        {/* <FlatList
-                            data={popularServices}
-                            renderItem={renderPopularService}
-                            keyExtractor={(item) => item.id}
-                            horizontal
-                            showsHorizontalScrollIndicator={false}
-                            contentContainerStyle={styles.servicesList}
-                        /> */}
+
 
                         <FlatList
-                            data={allServices.slice(0, 3)}
+                            data={popularServices}
                             renderItem={({ item }) => (
                                 <TouchableOpacity
                                     style={styles.popularServiceCard}
                                     onPress={() =>
                                         navigation.navigate('ServiceBookingScreen', {
-                                            serviceId: item.id,
+                                            serviceId: item.serviceId,
                                             customername: `${firstName} ${lastName}`,
                                             customemob: phone,
                                         })
                                     }
                                 >
                                     <CachedImage
-                                        uri={item.image?.uri}
+                                        uri={item?.serviceBannerUrl}
                                         style={styles.popularServiceImage}
                                         resizeMode="cover"
                                     />
 
                                     <View style={styles.popularServiceContent}>
                                         <Text style={styles.popularServiceName}>
-                                            {item.name}
+                                            {item.serviceName}
                                         </Text>
 
                                         <View style={styles.popularServiceBottom}>
@@ -1858,8 +1820,8 @@ const DashboardScreen = ({ navigation }) => {
                                                     { backgroundColor: item.color },
                                                 ]}
                                             >
-                                                <Image
-                                                    source={item.icon}
+                                                <CachedImage
+                                                    uri={item?.serviceIconUrl}
                                                     style={{
                                                         width: 16,
                                                         height: 16,
@@ -1868,15 +1830,49 @@ const DashboardScreen = ({ navigation }) => {
                                                     }}
                                                 />
                                             </View>
+                                            <Text style={styles.servicePrice}>
+                                                From ₹{item.fromPrice}
+                                            </Text>
                                         </View>
                                     </View>
                                 </TouchableOpacity>
                             )}
-                            keyExtractor={(item) => String(item.id)}
+                            keyExtractor={(item) => item.serviceId}
                             horizontal
                             showsHorizontalScrollIndicator={false}
                             contentContainerStyle={styles.servicesList}
                         />
+
+
+                        {/* <FlatList
+                            data={popularServices}
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            keyExtractor={(item) => item.serviceId}
+                            renderItem={({ item }) => (
+                                <TouchableOpacity
+                                    style={styles.serviceCard}
+                                    onPress={() => {
+                                        console.log('Selected Service:', item);
+                                        // Add your existing service navigation logic here
+                                    }}
+                                >
+                                    <Image
+                                        source={{ uri: item.serviceIconUrl }}
+                                        style={styles.serviceIcon}
+                                        resizeMode="contain"
+                                    />
+
+                                    <Text style={styles.serviceName}>
+                                        {item.serviceName}
+                                    </Text>
+
+                                    <Text style={styles.servicePrice}>
+                                        From ₹{item.fromPrice}
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
+                        /> */}
 
                         {/* Quick Actions - 3 Options */}
                         <View style={styles.sectionHeader}>
@@ -1902,35 +1898,35 @@ const DashboardScreen = ({ navigation }) => {
                         </View>
 
                         {/* On the Spot Services */}
-                        {/* <View style={styles.sectionHeader}>
+                        <View style={styles.sectionHeader}>
                             <Text style={styles.sectionTitle}>⚡ On the Spot</Text>
 
-                        </View> */}
-                        {/* <FlatList
+                        </View>
+                        <FlatList
                             data={onTheSpotServices}
                             renderItem={renderOnTheSpotService}
-                            keyExtractor={(item) => item.id}
+                            keyExtractor={(item) => item.serviceId}
                             horizontal
                             showsHorizontalScrollIndicator={false}
                             contentContainerStyle={styles.onTheSpotList}
-                        /> */}
+                        />
 
                         {/* Rebook Services */}
 
-                        {/* <View style={styles.sectionHeader}>
+                        <View style={styles.sectionHeader}>
                             <Text style={styles.sectionTitle}>🔄 Rebook Services</Text>
-                            <Text style={styles.viewAllText}>View All</Text>
-                        </View> */}
+
+                        </View>
 
 
-                        {/* <FlatList
+                        <FlatList
                             data={rebookServices}
                             renderItem={renderRebookService}
                             keyExtractor={(item) => item.id}
                             horizontal
                             showsHorizontalScrollIndicator={false}
                             contentContainerStyle={styles.rebookList}
-                        /> */}
+                        />
 
                         {/* Thoughtful Creation */}
                         {/* <View style={styles.sectionHeader}>

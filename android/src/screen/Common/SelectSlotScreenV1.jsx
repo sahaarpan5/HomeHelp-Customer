@@ -737,7 +737,7 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
             }
 
             const options = {
-                key: 'rzp_test_RIAZiMV1zkO9Ah',
+                key: 'rzp_test_U1X1e8fbVkH6bO',
 
                 // ₹ amount converted to paise
                 amount: razorpayAmount,
