@@ -24,6 +24,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
 import CachedImage from '../../util/CachedImage';
 import ServiceOrbitLoader from '../../util/ServiceOrbitLoader';
+import Geolocation from '@react-native-community/geolocation';
+import { PermissionsAndroid, Platform } from 'react-native';
+
+
 
 import {
     initializeCartNotifications,
@@ -45,6 +49,7 @@ const DashboardScreen = ({ navigation }) => {
     const [isAllServicesModalVisible, setIsAllServicesModalVisible] = useState(false);
     const [currentOfferIndex, setCurrentOfferIndex] = useState(0);
     const [currentThoughtfulIndex, setCurrentThoughtfulIndex] = useState(0);
+    const [availableLocations, setAvailableLocations] = useState([]);
 
     const [isLoading, setIsLoading] = useState(false);
     const [imagesLoading, setImagesLoading] = useState(0);
@@ -64,6 +69,58 @@ const DashboardScreen = ({ navigation }) => {
     const [onTheSpotServices, setOnTheSpotServices] = useState([]);
     const [rebookServices, setRebookServices] = useState([]);
 
+
+
+    const [savedLocations, setSavedLocations] = useState([]);
+    const [currentLocation, setCurrentLocation] = useState('');
+    const [currentCoordinates, setCurrentCoordinates] = useState(null);
+    const [showLocationDropdown, setShowLocationDropdown] = useState(false);
+    const [selectedAddress, setSelectedAddress] = useState('');
+    const [pincode, setPincode] = useState('');
+
+    const [showLocationModal, setShowLocationModal] = useState(false);
+
+    const [isPincodeServiceable, setIsPincodeServiceable] = useState(null);
+    const [pincodeMessage, setPincodeMessage] = useState('');
+    const [checkingPincode, setCheckingPincode] = useState(false);
+
+    const [selectedState, setSelectedState] = useState(null);
+    const [selectedCity, setSelectedCity] = useState(null);
+
+    const serviceAreas = [
+        {
+            state: 'West Bengal',
+            cities: [
+                {
+                    city: 'Kolkata',
+                    areas: ['Shyamazar', 'Sovabazar', 'Behala', 'Salt Lake'],
+                },
+                {
+                    city: 'North 24 Pgs',
+                    areas: ['Sodepur', 'Belghoria', 'Barrackpore', 'Dunlop'],
+                },
+                {
+                    city: 'Howrah',
+                    areas: ['Shibpur', 'Bally', 'Liluah'],
+                },
+            ],
+        },
+        {
+            state: 'Maharashtra',
+            cities: [
+                {
+                    city: 'Mumbai',
+                    areas: ['Andheri', 'Borivali', 'Dadar'],
+                },
+                {
+                    city: 'Pune',
+                    areas: ['Kothrud', 'Hinjewadi', 'Baner'],
+                },
+            ],
+        },
+    ];
+
+
     // Animation values
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const slideAnim = useRef(new Animated.Value(30)).current;
@@ -71,6 +128,10 @@ const DashboardScreen = ({ navigation }) => {
     const searchBarAnim = useRef(new Animated.Value(0)).current;
     const searchHintAnim = useRef(new Animated.Value(0)).current;
     const modalSlideAnim = useRef(new Animated.Value(height)).current;
+
+
+    const GOOGLE_MAPS_API_KEY =
+        'AIzaSyBuxUn1s4S2yv8fqwd0wGUTFegxNyASL1g'
 
 
     const tabIcons = [
@@ -298,6 +359,8 @@ const DashboardScreen = ({ navigation }) => {
             fetchProfile();
             fetchServices();
             fetchCustomerDashboard();
+            handleUseCurrentLocation();
+            fetchAddresses();
         }, [])
     );
 
@@ -339,6 +402,552 @@ const DashboardScreen = ({ navigation }) => {
             loadCart();
         }, [])
     );
+
+
+
+    const renderUnavailableScreen = () => (
+        <View style={styles.unavailableContainer}>
+            <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.unavailableScrollContent}
+            >
+                {/* Hero Illustration Card */}
+                <View style={styles.unavailableHeroCard}>
+                    <View style={styles.unavailableHeroGlow} />
+
+                    <View style={styles.unavailableIllustration}>
+                        <Image
+                            source={require('../../asset/coming-soon.png')}
+                            style={styles.unavailableManImage}
+                            resizeMode="contain"
+                        />
+
+                        <View style={styles.unavailableComingSoonBadge}>
+                            <View style={styles.unavailablePulseDot} />
+                            <Text style={styles.unavailableComingSoonText}>
+                                We're Coming Soon!
+                            </Text>
+                        </View>
+                    </View>
+                </View>
+
+                {/* Message */}
+                <Text style={styles.unavailableTitle}>
+                    Sorry, Not Available Yet!
+                </Text>
+
+                <Text style={styles.unavailableMessage}>
+                    {pincodeMessage ||
+                        'Sorry, we are not available in this area yet. We are expanding soon.'}
+                </Text>
+
+                {/* Info Chips */}
+                {/* Available Locations */}
+
+                {/* Available Locations */}
+                <View style={styles.availableHeader}>
+                    <View style={styles.availableHeaderLeft}>
+                        <View style={styles.availableAccent} />
+                        <View>
+                            <Text style={styles.availableTitle}>
+                                We're Available In
+                            </Text>
+                            <Text style={styles.availableSubtitle}>
+                                Select your state, city & area
+                            </Text>
+                        </View>
+                    </View>
+                </View>
+
+                {/* Step indicator */}
+                <View style={styles.stepRow}>
+                    <View style={[styles.stepDot, selectedState && styles.stepDotActive]} />
+                    <View style={styles.stepLine} />
+                    <View style={[styles.stepDot, selectedCity && styles.stepDotActive]} />
+                    <View style={styles.stepLine} />
+                    <View style={[styles.stepDot, selectedCity && styles.stepDotActive]} />
+                </View>
+
+                <View style={styles.availableLocationsCard}>
+                    {/* STEP 1: STATES */}
+                    <Text style={styles.stepLabel}>1. Select State</Text>
+                    <View style={styles.chipsWrap}>
+                        {serviceAreas.map((s, i) => {
+                            const isActive = selectedState === s.state;
+                            return (
+                                <TouchableOpacity
+                                    key={s.state + i}
+                                    style={[
+                                        styles.stateChip,
+                                        isActive && styles.stateChipActive,
+                                    ]}
+                                    onPress={() => {
+                                        setSelectedState(s.state);
+                                        setSelectedCity(null);
+                                    }}
+                                    activeOpacity={0.8}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.stateChipText,
+                                            isActive && styles.stateChipTextActive,
+                                        ]}
+                                    >
+                                        {s.state}
+                                    </Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+
+                    {/* STEP 2: CITIES */}
+                    {selectedState && (
+                        <>
+                            <Text style={styles.stepLabel}>2. Select City</Text>
+                            <View style={styles.chipsWrap}>
+                                {serviceAreas
+                                    .find(s => s.state === selectedState)
+                                    ?.cities.map((c, i) => {
+                                        const isActive = selectedCity === c.city;
+                                        return (
+                                            <TouchableOpacity
+                                                key={c.city + i}
+                                                style={[
+                                                    styles.cityChip,
+                                                    isActive && styles.cityChipActive,
+                                                ]}
+                                                onPress={() => setSelectedCity(c.city)}
+                                                activeOpacity={0.8}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        styles.cityChipText,
+                                                        isActive && styles.cityChipTextActive,
+                                                    ]}
+                                                >
+                                                    {c.city}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                            </View>
+                        </>
+                    )}
+
+                    {/* STEP 3: SERVICE LOCATIONS (AREAS) */}
+                    {selectedState && selectedCity && (
+                        <>
+                            <Text style={styles.stepLabel}>
+                                3. Service Locations in {selectedCity}
+                            </Text>
+                            <View style={styles.areasWrap}>
+                                {serviceAreas
+                                    .find(s => s.state === selectedState)
+                                    ?.cities.find(c => c.city === selectedCity)
+                                    ?.areas.map((area, i) => (
+                                        <View
+                                            key={area + i}
+                                            style={styles.availableAreaChip}
+                                        >
+                                            <Text style={styles.availableAreaPin}>📍</Text>
+                                            <Text style={styles.availableAreaChipText}>
+                                                {area}
+                                            </Text>
+                                        </View>
+                                    ))}
+                            </View>
+                        </>
+                    )}
+                </View>
+
+                {/* All services */}
+                <View style={styles.unavailableServicesHeader}>
+                    <View style={styles.unavailableServicesHeaderLeft}>
+                        <View style={styles.unavailableServicesAccent} />
+                        <View>
+                            <Text style={styles.unavailableServicesTitle}>
+                                Our Services
+                            </Text>
+                            <Text style={styles.unavailableServicesSubtitle}>
+                                Explore the services coming to your area.
+                            </Text>
+                        </View>
+                    </View>
+
+                    <View style={styles.unavailableServicesCountBadge}>
+                        <Text style={styles.unavailableServicesCountText}>
+                            {allServices.length}
+                        </Text>
+                    </View>
+                </View>
+
+                <View style={styles.unavailableServicesGrid}>
+                    {allServices.map((item, index) => {
+                        const tint =
+                            typeof item.color === 'string' && item.color.startsWith('#')
+                                ? item.color + '1A'
+                                : '#F1E7FF';
+
+                        const solid =
+                            typeof item.color === 'string' && item.color.startsWith('#')
+                                ? item.color
+                                : '#A855F7';
+
+                        return (
+                            <View
+                                key={String(item.id || index)}
+                                style={styles.unavailableServiceCard}
+                            >
+                                <View
+                                    style={[
+                                        styles.unavailableServiceIcon,
+                                        { backgroundColor: tint },
+                                    ]}
+                                >
+                                    <Image
+                                        source={item.icon}
+                                        style={[
+                                            styles.unavailableServiceImage,
+                                            { tintColor: solid },
+                                        ]}
+                                        resizeMode="contain"
+                                    />
+                                </View>
+
+                                <Text
+                                    style={styles.unavailableServiceName}
+                                    numberOfLines={2}
+                                >
+                                    {item.name}
+                                </Text>
+
+                                <View style={styles.unavailableServiceTag}>
+                                    <Text style={styles.unavailableServiceTagText}>
+                                        Coming Soon
+                                    </Text>
+                                </View>
+                            </View>
+                        );
+                    })}
+                </View>
+
+                {/* Bottom Note */}
+                <View style={styles.unavailableFooterNote}>
+                    <Text style={styles.unavailableFooterNoteText}>
+                        We're working hard to bring HomeHelp to your doorstep soon. 💜
+                    </Text>
+                </View>
+            </ScrollView>
+        </View>
+    );
+
+
+    const requestLocationPermission = async () => {
+        if (Platform.OS !== 'android') {
+            return true;
+        }
+
+        try {
+            const granted = await PermissionsAndroid.request(
+                PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+                {
+                    title: 'Location Permission',
+                    message:
+                        'HomeHelp Partner needs your location to find nearby opportunities and set your service location.',
+                    buttonPositive: 'Allow',
+                    buttonNegative: 'Cancel',
+                }
+            );
+
+            return granted === PermissionsAndroid.RESULTS.GRANTED;
+        } catch (error) {
+            console.log('Permission error:', error);
+            return false;
+        }
+    };
+
+    const checkPincodeAvailability = async (pinCode) => {
+        if (!pinCode || String(pinCode).trim().length !== 6) {
+            setIsPincodeServiceable(null);
+            setPincodeMessage('');
+            return;
+        }
+
+        try {
+            setCheckingPincode(true);
+
+            const token = await AsyncStorage.getItem('token');
+
+            const response = await axios.get(
+                `https://www.geniushomehelp.com/api/Customer/checkPincodeAvailability`,
+                {
+                    params: {
+                        pinCode: String(pinCode).trim(),
+                    },
+                    headers: {
+                        Accept: '*/*',
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
+
+            console.log('Pincode Availability:', response.data);
+
+            const data = response.data;
+
+            setIsPincodeServiceable(data?.isServiceable === true);
+            setPincodeMessage(
+                data?.message ||
+                'Sorry, we are not available in this area yet. We are expanding soon.'
+            );
+
+        } catch (error) {
+            console.log(
+                'Pincode Availability Error:',
+                error?.response?.data || error.message
+            );
+
+            // Do not mark an area unavailable just because the API failed.
+            setIsPincodeServiceable(null);
+        } finally {
+            setCheckingPincode(false);
+        }
+    };
+
+
+    const fetchAddresses = async () => {
+        try {
+            const token = await AsyncStorage.getItem('token');
+
+            if (!token) {
+                console.log('Authentication token not found');
+                return;
+            }
+
+            const response = await axios.get(
+                API.CUSTOMER_ADDRESSES,
+                {
+                    headers: {
+                        Accept: '*/*',
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
+
+            console.log('Customer Addresses:', response.data);
+
+            if (response.data?.success === true) {
+                const apiAddresses = response.data?.addresses || [];
+
+                const formattedAddresses = apiAddresses.map(item => ({
+                    id: item.addressId,
+                    type: item.addressTitle,
+                    address: item.addressLine1,
+                    addressLine2: item.addressLine2,
+                    pinCode: item.pinCode,
+                    city: item.city,
+                    state: item.state,
+                    latitude: item.latitude,
+                    longitude: item.longitude,
+                    landmark: item.landMark,
+                    isDefault: item.isDefault,
+                }));
+
+                setSavedLocations(formattedAddresses);
+            } else {
+                setSavedLocations([]);
+            }
+        } catch (error) {
+            console.log(
+                'Fetch addresses error:',
+                error.response?.data || error.message
+            );
+            setSavedLocations([]);
+        }
+    };
+
+
+    const handleUseCurrentLocation = async () => {
+        setIsLoading(true);
+
+        const hasPermission = await requestLocationPermission();
+
+        if (!hasPermission) {
+            setIsLoading(false);
+
+            Alert.alert(
+                'Location Permission Required',
+                'Please allow location permission from your phone settings to continue.'
+            );
+
+            return;
+        }
+
+        Geolocation.getCurrentPosition(
+            async (position) => {
+                console.log('Current position:', position);
+
+                const { latitude, longitude } = position.coords;
+
+
+
+                try {
+                    const response = await fetch(
+                        `https://maps.googleapis.com/maps/api/geocode/json?` +
+                        `latlng=${latitude},${longitude}` +
+                        `&key=${GOOGLE_MAPS_API_KEY}`
+                    );
+
+                    const data = await response.json();
+
+                    console.log('Google Address:', data);
+
+                    if (
+                        data.status === 'OK' &&
+                        data.results?.length > 0
+                    ) {
+                        const result = data.results[0];
+
+                        const components = result.address_components || [];
+
+                        // Full address
+                        const address = result.formatted_address || '';
+
+                        // Area
+                        const areaComponent = components.find(component =>
+                            component.types?.includes('sublocality_level_1')
+                        ) || components.find(component =>
+                            component.types?.includes('sublocality')
+                        ) || components.find(component =>
+                            component.types?.includes('neighborhood')
+                        ) || components.find(component =>
+                            component.types?.includes('locality')
+                        );
+
+                        // PIN Code
+                        const pincodeComponent = components.find(component =>
+                            component.types?.includes('postal_code')
+                        );
+
+
+                        // City
+                        const cityComponent =
+                            components.find(component =>
+                                component.types?.includes('locality')
+                            ) ||
+                            components.find(component =>
+                                component.types?.includes('administrative_area_level_2')
+                            );
+
+                        // State
+                        const stateComponent = components.find(component =>
+                            component.types?.includes('administrative_area_level_1')
+                        );
+
+                        // Landmark
+                        const landmarkComponent =
+                            components.find(component =>
+                                component.types?.includes('point_of_interest')
+                            ) ||
+                            components.find(component =>
+                                component.types?.includes('establishment')
+                            ) ||
+                            components.find(component =>
+                                component.types?.includes('neighborhood')
+                            ) ||
+                            components.find(component =>
+                                component.types?.includes('sublocality_level_1')
+                            );
+
+                        const selectedArea =
+                            areaComponent?.long_name || '';
+
+                        const selectedPincode =
+                            pincodeComponent?.long_name || '';
+
+
+                        const city = cityComponent?.long_name || '';
+                        const state = stateComponent?.long_name || '';
+                        const landmark = landmarkComponent?.long_name || '';
+
+                        console.log('Address:', address);
+                        console.log('Area:', selectedArea);
+                        console.log('Pincode:', selectedPincode);
+                        console.log('Latitude:', latitude);
+                        console.log('Longitude:', longitude);
+                        console.log('City:', "ok");
+                        console.log('State:', state);
+                        console.log('Landmark:', landmark);
+
+                        setSelectedAddress(address);
+
+                        setPincode(selectedPincode);
+
+                        if (selectedPincode) {
+                            checkPincodeAvailability(selectedPincode);
+                        } else {
+                            setIsPincodeServiceable(null);
+                        }
+
+                        // setLandmark(landmark);
+
+                    } else {
+                        console.log(
+                            'Google Geocoding Error:',
+                            data.status,
+                            data.error_message
+                        );
+
+                        setSelectedAddress(
+                            `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
+                        );
+                    }
+
+                } catch (error) {
+                    console.log(
+                        'Google Address Error:',
+                        error
+                    );
+
+                    setSelectedAddress(
+                        `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
+                    );
+                }
+
+                setIsLoading(false);
+            },
+
+            (error) => {
+                console.log('Location error:', error);
+
+                setIsLoading(false);
+
+                if (error.code === 3) {
+                    Alert.alert(
+                        'Location Timeout',
+                        'Unable to get your current location. Please make sure GPS/Location is turned on and try again.'
+                    );
+                } else if (error.code === 1) {
+                    Alert.alert(
+                        'Permission Denied',
+                        'Please allow location permission to continue.'
+                    );
+                } else {
+                    Alert.alert(
+                        'Location Error',
+                        'Unable to determine your current location. Please try again.'
+                    );
+                }
+            },
+
+            {
+                enableHighAccuracy: false,
+                timeout: 30000,
+                maximumAge: 60000,
+                distanceFilter: 10,
+            }
+        );
+    };
 
 
     const fetchCustomerDashboard = async () => {
@@ -1157,6 +1766,169 @@ const DashboardScreen = ({ navigation }) => {
         </Modal>
     );
 
+
+    const renderSavedLocationModal = () => (
+        <Modal
+            visible={showLocationModal}
+            transparent
+            animationType="slide"
+            onRequestClose={() => setShowLocationModal(false)}
+        >
+            <TouchableWithoutFeedback
+                onPress={() => setShowLocationModal(false)}
+            >
+                <View style={styles.locationModalOverlay}>
+                    <TouchableWithoutFeedback>
+                        <View style={styles.locationModalContainer}>
+
+                            <View style={styles.locationModalHeader}>
+                                <View>
+                                    <Text style={styles.locationModalTitle}>
+                                        Select Location
+                                    </Text>
+                                    <Text style={styles.locationModalSubtitle}>
+                                        Choose your preferred service location
+                                    </Text>
+                                </View>
+
+                                <TouchableOpacity
+                                    onPress={() => setShowLocationModal(false)}
+                                >
+                                    <Text style={styles.locationCloseButton}>✕</Text>
+                                </TouchableOpacity>
+                            </View>
+
+                            <Text style={styles.locationSectionTitle}>
+                                CURRENT LOCATION
+                            </Text>
+
+                            <TouchableOpacity
+                                style={styles.savedLocationItem}
+                                onPress={() => {
+                                    setShowLocationModal(false);
+                                    handleUseCurrentLocation();
+                                }}
+                            >
+                                <Text style={styles.savedLocationIcon}>📍</Text>
+
+                                <View style={{ flex: 1 }}>
+                                    <Text style={styles.savedLocationName}>
+                                        Current Location
+                                    </Text>
+                                    <Text style={styles.savedLocationAddress}>
+                                        {selectedAddress || 'Fetching location...'}
+                                    </Text>
+                                </View>
+
+                                <Text style={styles.locationSelectText}>
+                                    Use
+                                </Text>
+                            </TouchableOpacity>
+
+                            <Text style={styles.locationSectionTitle}>
+                                SAVED LOCATIONS
+                            </Text>
+
+                            <FlatList
+                                data={savedLocations}
+                                keyExtractor={(item) => String(item.id)}
+                                showsVerticalScrollIndicator={false}
+                                ListEmptyComponent={
+                                    <Text style={styles.noSavedLocation}>
+                                        No saved locations found.
+                                    </Text>
+                                }
+                                renderItem={({ item }) => (
+                                    <TouchableOpacity
+                                        style={styles.savedLocationItem}
+                                        onPress={async () => {
+                                            const fullAddress = [
+                                                item.address,
+                                                item.addressLine2,
+                                                item.landmark,
+                                                item.city,
+                                                item.state,
+                                                item.pinCode,
+                                            ]
+                                                .filter(value => value && String(value).trim())
+                                                .join(', ');
+
+                                            console.log('Selected saved address:', item);
+                                            console.log('Formatted address:', fullAddress);
+
+                                            // Update the address displayed in the header
+                                            setSelectedAddress(fullAddress);
+
+                                            setPincode(String(item.pinCode || ''));
+
+                                            if (item.pinCode) {
+                                                checkPincodeAvailability(item.pinCode);
+                                            } else {
+                                                setIsPincodeServiceable(null);
+                                            }
+
+                                            // Update selected coordinates
+                                            setCurrentCoordinates({
+                                                latitude: Number(item.latitude) || 0,
+                                                longitude: Number(item.longitude) || 0,
+                                            });
+
+                                            // Save selected address for future use
+                                            await AsyncStorage.setItem(
+                                                'selectedAddress',
+                                                JSON.stringify(item)
+                                            );
+
+                                            setShowLocationModal(false);
+                                        }}
+                                    >
+                                        <Text style={styles.savedLocationIcon}>🏠</Text>
+
+                                        <View style={{ flex: 1 }}>
+                                            <View style={{
+                                                flexDirection: 'row',
+                                                alignItems: 'center',
+                                                gap: 8,
+                                            }}>
+                                                <Text style={styles.savedLocationName}>
+                                                    {item.type}
+                                                </Text>
+
+                                                {item.isDefault && (
+                                                    <Text style={{
+                                                        fontSize: 10,
+                                                        color: '#76577F',
+                                                        fontWeight: '600',
+                                                    }}>
+                                                        DEFAULT
+                                                    </Text>
+                                                )}
+                                            </View>
+
+                                            <Text style={styles.savedLocationAddress}>
+                                                {[
+                                                    item.address,
+                                                    item.addressLine2,
+                                                    item.landmark,
+                                                    item.city,
+                                                    item.state,
+                                                    item.pinCode,
+                                                ].filter(Boolean).join(', ')}
+                                            </Text>
+                                        </View>
+
+                                        <Text style={styles.locationSelectText}>Select</Text>
+                                    </TouchableOpacity>
+                                )}
+                            />
+
+                        </View>
+                    </TouchableWithoutFeedback>
+                </View>
+            </TouchableWithoutFeedback>
+        </Modal>
+    );
+
     // All Services Modal - Bottom Sheet with Grid View
     const renderAllServicesModal = () => (
         <Modal
@@ -1432,7 +2204,14 @@ const DashboardScreen = ({ navigation }) => {
     );
 
     const renderOnTheSpotService = ({ item }) => (
-        <TouchableOpacity style={styles.onTheSpotCard} >
+        <TouchableOpacity style={styles.onTheSpotCard}
+            onPress={() =>
+                navigation.navigate('ServiceBookingScreen', {
+                    serviceId: item.serviceId,
+                    customername: `${firstName} ${lastName}`,
+                    customemob: phone,
+                })
+            }>
 
             <CachedImage
                 uri={item?.serviceBannerUrl}
@@ -1489,7 +2268,14 @@ const DashboardScreen = ({ navigation }) => {
     );
 
     const renderRebookService = ({ item }) => (
-        <TouchableOpacity style={styles.rebookCard} >
+        <TouchableOpacity style={styles.rebookCard}
+            onPress={() =>
+                navigation.navigate('ServiceBookingScreen', {
+                    serviceId: item.serviceId,
+                    customername: `${firstName} ${lastName}`,
+                    customemob: phone,
+                })
+            }>
 
 
             <CachedImage
@@ -1644,6 +2430,24 @@ const DashboardScreen = ({ navigation }) => {
                     <View>
                         <Text style={styles.headerGreeting}>Good Morning 👋</Text>
                         <Text style={styles.headerName}>{firstName} {lastName}</Text>
+
+                        <TouchableOpacity
+                            style={styles.currentLocationContainer}
+                            onPress={() => setShowLocationModal(true)}
+                        >
+                            <Text style={styles.locationPin}>📍</Text>
+
+                            <Text
+                                style={styles.currentLocationText}
+                                numberOfLines={1}
+                            >
+                                {selectedAddress || 'Fetching current location...'}
+                            </Text>
+
+                            <Text style={styles.locationArrow}>
+                                {showLocationDropdown ? '⌃' : '⌄'}
+                            </Text>
+                        </TouchableOpacity>
                     </View>
                 </View>
                 <View style={styles.headerRight}>
@@ -1674,177 +2478,181 @@ const DashboardScreen = ({ navigation }) => {
                 </View>
             )}
 
-            <FlatList
-                ref={flatListRef}
-                data={[{ key: 'dashboard' }]}
-                renderItem={() => null}
-                ListHeaderComponent={
-                    <View style={styles.scrollContent}>
-                        {/* Search Bar */}
-                        <Animated.View
-                            style={[
-                                styles.searchContainer,
-                                {
-                                    transform: [
-                                        {
-                                            scale: searchBarAnim.interpolate({
-                                                inputRange: [0, 1],
-                                                outputRange: [1, 1.02],
-                                            }),
-                                        },
-                                    ],
-                                },
-                            ]}
-                        >
+            {isPincodeServiceable === false ? (
+                renderUnavailableScreen()
+            ) : (
 
-                            <Image
-                                source={require('../../asset/search.png')} // Update the path as needed
-                                style={{
-                                    width: 22,
-                                    height: 22,
-                                    resizeMode: 'contain',
-                                    tintColor: COLORS.textLight,
+                <FlatList
+                    ref={flatListRef}
+                    data={[{ key: 'dashboard' }]}
+                    renderItem={() => null}
+                    ListHeaderComponent={
+                        <View style={styles.scrollContent}>
+                            {/* Search Bar */}
+                            <Animated.View
+                                style={[
+                                    styles.searchContainer,
+                                    {
+                                        transform: [
+                                            {
+                                                scale: searchBarAnim.interpolate({
+                                                    inputRange: [0, 1],
+                                                    outputRange: [1, 1.02],
+                                                }),
+                                            },
+                                        ],
+                                    },
+                                ]}
+                            >
 
-
-
-                                }}
-                            />
-                            <TextInput
-                                style={styles.searchInput}
-                                placeholder={searchHints[currentHintIndex]}
-                                placeholderTextColor={COLORS.textLight}
-                                value={searchText}
-                                onChangeText={setSearchText}
-                                onFocus={() => setIsSearchFocused(true)}
-                                onBlur={() => setIsSearchFocused(false)}
-                            />
-                            {searchText.length > 0 && (
-                                <TouchableOpacity onPress={() => setSearchText('')}>
-
-                                    <Image
-                                        source={require('../../asset/close-circle.png')} // Update the path as needed
-                                        style={{
-                                            width: 20,
-                                            height: 20,
-                                            resizeMode: 'contain',
-                                            tintColor: COLORS.textLight,
+                                <Image
+                                    source={require('../../asset/search.png')} // Update the path as needed
+                                    style={{
+                                        width: 22,
+                                        height: 22,
+                                        resizeMode: 'contain',
+                                        tintColor: COLORS.textLight,
 
 
 
-                                        }}
-                                    />
-                                </TouchableOpacity>
-                            )}
-                        </Animated.View>
+                                    }}
+                                />
+                                <TextInput
+                                    style={styles.searchInput}
+                                    placeholder={searchHints[currentHintIndex]}
+                                    placeholderTextColor={COLORS.textLight}
+                                    value={searchText}
+                                    onChangeText={setSearchText}
+                                    onFocus={() => setIsSearchFocused(true)}
+                                    onBlur={() => setIsSearchFocused(false)}
+                                />
+                                {searchText.length > 0 && (
+                                    <TouchableOpacity onPress={() => setSearchText('')}>
 
-                        {/* Offers Auto Scroller */}
-                        <View style={styles.offersContainer}>
-                            <FlatList
-                                ref={offerListRef}
-                                data={offers}
-                                renderItem={renderOfferItem}
-                                keyExtractor={(item) => item.id}
-                                horizontal
-                                pagingEnabled
-                                showsHorizontalScrollIndicator={false}
-                                snapToInterval={width - 40}
-                                decelerationRate="fast"
-                                onMomentumScrollEnd={(e) => {
-                                    const index = Math.round(e.nativeEvent.contentOffset.x / (width - 40));
-                                    setCurrentOfferIndex(index);
-                                }}
-                                scrollEnabled={true}
-                            />
-                            <View style={styles.offerDots}>
-                                {offers.map((_, index) => (
-                                    <TouchableOpacity
-                                        key={index}
-                                        onPress={() => {
-                                            setCurrentOfferIndex(index);
-                                            offersFlatListRef.current?.scrollToIndex({ index, animated: true });
-                                        }}
-                                    >
-                                        <View
-                                            style={[
-                                                styles.offerDot,
-                                                index === currentOfferIndex && styles.offerDotActive,
-                                            ]}
+                                        <Image
+                                            source={require('../../asset/close-circle.png')} // Update the path as needed
+                                            style={{
+                                                width: 20,
+                                                height: 20,
+                                                resizeMode: 'contain',
+                                                tintColor: COLORS.textLight,
+
+
+
+                                            }}
                                         />
                                     </TouchableOpacity>
-                                ))}
-                            </View>
-                        </View>
+                                )}
+                            </Animated.View>
 
-                        {/* Popular Services */}
-                        <View style={styles.sectionHeader}>
-                            <View>
-                                <Text style={styles.sectionTitle}>🔥 Popular Services</Text>
-                                <Text style={styles.sectionSubtitle}>Most requested services by our users</Text>
-                            </View>
-                            <TouchableOpacity onPress={openAllServicesModal}>
-                                <Text style={styles.viewAllText}>View All</Text>
-                            </TouchableOpacity>
-
-                        </View>
-
-
-
-                        <FlatList
-                            data={popularServices}
-                            renderItem={({ item }) => (
-                                <TouchableOpacity
-                                    style={styles.popularServiceCard}
-                                    onPress={() =>
-                                        navigation.navigate('ServiceBookingScreen', {
-                                            serviceId: item.serviceId,
-                                            customername: `${firstName} ${lastName}`,
-                                            customemob: phone,
-                                        })
-                                    }
-                                >
-                                    <CachedImage
-                                        uri={item?.serviceBannerUrl}
-                                        style={styles.popularServiceImage}
-                                        resizeMode="cover"
-                                    />
-
-                                    <View style={styles.popularServiceContent}>
-                                        <Text style={styles.popularServiceName}>
-                                            {item.serviceName}
-                                        </Text>
-
-                                        <View style={styles.popularServiceBottom}>
+                            {/* Offers Auto Scroller */}
+                            <View style={styles.offersContainer}>
+                                <FlatList
+                                    ref={offerListRef}
+                                    data={offers}
+                                    renderItem={renderOfferItem}
+                                    keyExtractor={(item) => item.id}
+                                    horizontal
+                                    pagingEnabled
+                                    showsHorizontalScrollIndicator={false}
+                                    snapToInterval={width - 40}
+                                    decelerationRate="fast"
+                                    onMomentumScrollEnd={(e) => {
+                                        const index = Math.round(e.nativeEvent.contentOffset.x / (width - 40));
+                                        setCurrentOfferIndex(index);
+                                    }}
+                                    scrollEnabled={true}
+                                />
+                                <View style={styles.offerDots}>
+                                    {offers.map((_, index) => (
+                                        <TouchableOpacity
+                                            key={index}
+                                            onPress={() => {
+                                                setCurrentOfferIndex(index);
+                                                offersFlatListRef.current?.scrollToIndex({ index, animated: true });
+                                            }}
+                                        >
                                             <View
                                                 style={[
-                                                    styles.popularServiceIcon,
-                                                    { backgroundColor: item.color },
+                                                    styles.offerDot,
+                                                    index === currentOfferIndex && styles.offerDotActive,
                                                 ]}
-                                            >
-                                                <CachedImage
-                                                    uri={item?.serviceIconUrl}
-                                                    style={{
-                                                        width: 16,
-                                                        height: 16,
-                                                        resizeMode: 'contain',
-                                                        tintColor: '#FFFFFF',
-                                                    }}
-                                                />
-                                            </View>
-                                            <Text style={styles.servicePrice}>
-                                                From ₹{item.fromPrice}
-                                            </Text>
-                                        </View>
-                                    </View>
+                                            />
+                                        </TouchableOpacity>
+                                    ))}
+                                </View>
+                            </View>
+
+                            {/* Popular Services */}
+                            <View style={styles.sectionHeader}>
+                                <View>
+                                    <Text style={styles.sectionTitle}>🔥 Popular Services</Text>
+                                    <Text style={styles.sectionSubtitle}>Most requested services by our users</Text>
+                                </View>
+                                <TouchableOpacity onPress={openAllServicesModal}>
+                                    <Text style={styles.viewAllText}>View All</Text>
                                 </TouchableOpacity>
-                            )}
-                            keyExtractor={(item) => item.serviceId}
-                            horizontal
-                            showsHorizontalScrollIndicator={false}
-                            contentContainerStyle={styles.servicesList}
-                        />
+
+                            </View>
 
 
-                        {/* <FlatList
+
+                            <FlatList
+                                data={popularServices}
+                                renderItem={({ item }) => (
+                                    <TouchableOpacity
+                                        style={styles.popularServiceCard}
+                                        onPress={() =>
+                                            navigation.navigate('ServiceBookingScreen', {
+                                                serviceId: item.serviceId,
+                                                customername: `${firstName} ${lastName}`,
+                                                customemob: phone,
+                                            })
+                                        }
+                                    >
+                                        <CachedImage
+                                            uri={item?.serviceBannerUrl}
+                                            style={styles.popularServiceImage}
+                                            resizeMode="cover"
+                                        />
+
+                                        <View style={styles.popularServiceContent}>
+                                            <Text style={styles.popularServiceName}>
+                                                {item.serviceName}
+                                            </Text>
+
+                                            <View style={styles.popularServiceBottom}>
+                                                <View
+                                                    style={[
+                                                        styles.popularServiceIcon,
+                                                        { backgroundColor: item.color },
+                                                    ]}
+                                                >
+                                                    <CachedImage
+                                                        uri={item?.serviceIconUrl}
+                                                        style={{
+                                                            width: 16,
+                                                            height: 16,
+                                                            resizeMode: 'contain',
+                                                            tintColor: '#FFFFFF',
+                                                        }}
+                                                    />
+                                                </View>
+                                                <Text style={styles.servicePrice}>
+                                                    From ₹{item.fromPrice}
+                                                </Text>
+                                            </View>
+                                        </View>
+                                    </TouchableOpacity>
+                                )}
+                                keyExtractor={(item) => item.serviceId}
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                contentContainerStyle={styles.servicesList}
+                            />
+
+
+                            {/* <FlatList
                             data={popularServices}
                             horizontal
                             showsHorizontalScrollIndicator={false}
@@ -1874,66 +2682,66 @@ const DashboardScreen = ({ navigation }) => {
                             )}
                         /> */}
 
-                        {/* Quick Actions - 3 Options */}
-                        <View style={styles.sectionHeader}>
-                            <Text style={styles.sectionTitle}>⚡ Quick Actions</Text>
-                        </View>
-                        <View style={styles.quickActionsGrid}>
-                            {quickActions.map((item) => (
-                                <TouchableOpacity key={item.id} style={styles.quickActionCard} onPress={() => handleQuickAction(item)}>
-                                    <View style={[styles.quickActionIcon, { backgroundColor: item.bg }]}>
-                                        <Image
-                                            source={item.icon}
-                                            style={{
-                                                width: 28, // Adjust as needed
-                                                height: 28,
-                                                resizeMode: 'contain',
-                                                tintColor: item.color, // Remove if your PNGs are already colored
-                                            }}
-                                        />
-                                    </View>
-                                    <Text style={styles.quickActionName}>{item.name}</Text>
-                                </TouchableOpacity>
-                            ))}
-                        </View>
+                            {/* Quick Actions - 3 Options */}
+                            <View style={styles.sectionHeader}>
+                                <Text style={styles.sectionTitle}>⚡ Quick Actions</Text>
+                            </View>
+                            <View style={styles.quickActionsGrid}>
+                                {quickActions.map((item) => (
+                                    <TouchableOpacity key={item.id} style={styles.quickActionCard} onPress={() => handleQuickAction(item)}>
+                                        <View style={[styles.quickActionIcon, { backgroundColor: item.bg }]}>
+                                            <Image
+                                                source={item.icon}
+                                                style={{
+                                                    width: 28, // Adjust as needed
+                                                    height: 28,
+                                                    resizeMode: 'contain',
+                                                    tintColor: item.color, // Remove if your PNGs are already colored
+                                                }}
+                                            />
+                                        </View>
+                                        <Text style={styles.quickActionName}>{item.name}</Text>
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
 
-                        {/* On the Spot Services */}
-                        <View style={styles.sectionHeader}>
-                            <Text style={styles.sectionTitle}>⚡ On the Spot</Text>
+                            {/* On the Spot Services */}
+                            <View style={styles.sectionHeader}>
+                                <Text style={styles.sectionTitle}>⚡ On the Spot</Text>
 
-                        </View>
-                        <FlatList
-                            data={onTheSpotServices}
-                            renderItem={renderOnTheSpotService}
-                            keyExtractor={(item) => item.serviceId}
-                            horizontal
-                            showsHorizontalScrollIndicator={false}
-                            contentContainerStyle={styles.onTheSpotList}
-                        />
+                            </View>
+                            <FlatList
+                                data={onTheSpotServices}
+                                renderItem={renderOnTheSpotService}
+                                keyExtractor={(item) => item.serviceId}
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                contentContainerStyle={styles.onTheSpotList}
+                            />
 
-                        {/* Rebook Services */}
+                            {/* Rebook Services */}
 
-                        <View style={styles.sectionHeader}>
-                            <Text style={styles.sectionTitle}>🔄 Rebook Services</Text>
+                            <View style={styles.sectionHeader}>
+                                <Text style={styles.sectionTitle}>🔄 Rebook Services</Text>
 
-                        </View>
+                            </View>
 
 
-                        <FlatList
-                            data={rebookServices}
-                            renderItem={renderRebookService}
-                            keyExtractor={(item) => item.id}
-                            horizontal
-                            showsHorizontalScrollIndicator={false}
-                            contentContainerStyle={styles.rebookList}
-                        />
+                            <FlatList
+                                data={rebookServices}
+                                renderItem={renderRebookService}
+                                keyExtractor={(item) => item.id}
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                contentContainerStyle={styles.rebookList}
+                            />
 
-                        {/* Thoughtful Creation */}
-                        {/* <View style={styles.sectionHeader}>
+                            {/* Thoughtful Creation */}
+                            {/* <View style={styles.sectionHeader}>
                             <Text style={styles.sectionTitle}>💡 Thoughtful Creation</Text>
                             <Text style={styles.viewAllText}>View All</Text>
                         </View> */}
-                        {/* <View style={styles.thoughtfulContainer}>
+                            {/* <View style={styles.thoughtfulContainer}>
                             <FlatList
                                 ref={thoughtfulFlatListRef}
                                 data={thoughtfulCreations}
@@ -1970,50 +2778,24 @@ const DashboardScreen = ({ navigation }) => {
                             </View>
                         </View> */}
 
-                        {/* Why Choose HomeHelp */}
-                        <View style={styles.sectionHeader}>
-                            <Text style={styles.sectionTitle}>✨ Why Choose HomeHelp?</Text>
-                        </View>
-                        <View style={styles.whyChooseContainer}>
-                            {whyChoose.map((item) => renderWhyChoose({ item }))}
-                        </View>
-
-                        {/* Refer & Earn - Bottom */}
-                        <View style={styles.referCard}>
-                            <View style={styles.referHeader}>
-                                <View style={styles.referIconContainer}>
-
-                                    <Image
-                                        source={require('../../asset/gift.png')} // Update the path as needed
-                                        style={{
-                                            width: 24,
-                                            height: 24,
-                                            resizeMode: 'contain',
-                                            tintColor: '#FFF',
-
-
-
-                                        }}
-                                    />
-                                </View>
-                                <Text style={styles.referTitle}>Refer & Earn ₹200</Text>
+                            {/* Why Choose HomeHelp */}
+                            <View style={styles.sectionHeader}>
+                                <Text style={styles.sectionTitle}>✨ Why Choose HomeHelp?</Text>
+                            </View>
+                            <View style={styles.whyChooseContainer}>
+                                {whyChoose.map((item) => renderWhyChoose({ item }))}
                             </View>
 
-                            <Text style={styles.referDescription}>
-                                Invite your friends and earn ₹200 for every successful booking they make
-                            </Text>
-
-                            <View style={styles.referCodeContainer}>
-                                <Text style={styles.referCodeLabel}>Your Referral Code</Text>
-                                <View style={styles.referCode}>
-                                    <Text style={styles.referCodeText}>HOMEHELP200</Text>
-                                    <TouchableOpacity style={styles.referCopyButton}>
+                            {/* Refer & Earn - Bottom */}
+                            <View style={styles.referCard}>
+                                <View style={styles.referHeader}>
+                                    <View style={styles.referIconContainer}>
 
                                         <Image
-                                            source={require('../../asset/copy.png')} // Update the path as needed
+                                            source={require('../../asset/gift.png')} // Update the path as needed
                                             style={{
-                                                width: 20,
-                                                height: 20,
+                                                width: 24,
+                                                height: 24,
                                                 resizeMode: 'contain',
                                                 tintColor: '#FFF',
 
@@ -2021,47 +2803,74 @@ const DashboardScreen = ({ navigation }) => {
 
                                             }}
                                         />
-                                        <Text style={styles.referCopyText}>Copy</Text>
-                                    </TouchableOpacity>
+                                    </View>
+                                    <Text style={styles.referTitle}>Refer & Earn ₹200</Text>
                                 </View>
+
+                                <Text style={styles.referDescription}>
+                                    Invite your friends and earn ₹200 for every successful booking they make
+                                </Text>
+
+                                <View style={styles.referCodeContainer}>
+                                    <Text style={styles.referCodeLabel}>Your Referral Code</Text>
+                                    <View style={styles.referCode}>
+                                        <Text style={styles.referCodeText}>HOMEHELP200</Text>
+                                        <TouchableOpacity style={styles.referCopyButton}>
+
+                                            <Image
+                                                source={require('../../asset/copy.png')} // Update the path as needed
+                                                style={{
+                                                    width: 20,
+                                                    height: 20,
+                                                    resizeMode: 'contain',
+                                                    tintColor: '#FFF',
+
+
+
+                                                }}
+                                            />
+                                            <Text style={styles.referCopyText}>Copy</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
+
+                                <TouchableOpacity style={styles.referButton}>
+                                    <Text style={styles.referButtonText}>Invite Friends Now</Text>
+
+                                    <Image
+                                        source={require('../../asset/right-arrow.png')} // Update the path as needed
+                                        style={{
+                                            width: 18,
+                                            height: 18,
+                                            resizeMode: 'contain',
+                                            tintColor: '#FFF',
+
+
+
+                                        }}
+                                    />
+                                </TouchableOpacity>
                             </View>
 
-                            <TouchableOpacity style={styles.referButton}>
-                                <Text style={styles.referButtonText}>Invite Friends Now</Text>
-
-                                <Image
-                                    source={require('../../asset/right-arrow.png')} // Update the path as needed
-                                    style={{
-                                        width: 18,
-                                        height: 18,
-                                        resizeMode: 'contain',
-                                        tintColor: '#FFF',
-
-
-
-                                    }}
-                                />
-                            </TouchableOpacity>
+                            {/* Footer */}
+                            <View style={styles.footerTextContainer}>
+                                <Text style={styles.footerCatchyText}>
+                                    "Your home deserves the best care. We're here to make it happen!"
+                                </Text>
+                                <Text style={styles.footerSubText}>
+                                    Trusted by thousands of happy customers across India
+                                </Text>
+                                <View style={styles.footerDivider} />
+                                <Text style={styles.footerVersion}>HomeHelp v2.4.0</Text>
+                            </View>
                         </View>
-
-                        {/* Footer */}
-                        <View style={styles.footerTextContainer}>
-                            <Text style={styles.footerCatchyText}>
-                                "Your home deserves the best care. We're here to make it happen!"
-                            </Text>
-                            <Text style={styles.footerSubText}>
-                                Trusted by thousands of happy customers across India
-                            </Text>
-                            <View style={styles.footerDivider} />
-                            <Text style={styles.footerVersion}>HomeHelp v2.4.0</Text>
-                        </View>
-                    </View>
-                }
-                refreshControl={
-                    <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-                }
-                showsVerticalScrollIndicator={false}
-            />
+                    }
+                    refreshControl={
+                        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+                    }
+                    showsVerticalScrollIndicator={false}
+                />
+            )}
 
             {/* All Services Bottom Sheet Modal */}
 
@@ -2104,6 +2913,8 @@ const DashboardScreen = ({ navigation }) => {
 
             {/* Sidebar */}
             {renderSidebar()}
+
+            {renderSavedLocationModal()}
         </View>
     );
 };
@@ -3269,6 +4080,668 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: '600',
         color: '#FFFFFF',
+    },
+    currentLocationContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 5,
+        width: '100%',
+    },
+
+    locationPin: {
+        fontSize: 12,
+        marginRight: 4,
+    },
+
+    currentLocationText: {
+        flexShrink: 1,
+        fontSize: 11,
+        color: '#76577F',
+        fontWeight: '500',
+    },
+
+    locationArrow: {
+        fontSize: 17,
+        color: '#76577F',
+        marginLeft: 5,
+    },
+    locationModalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.45)',
+        justifyContent: 'flex-end',
+    },
+
+    locationModalContainer: {
+        backgroundColor: '#FFFFFF',
+        borderTopLeftRadius: 22,
+        borderTopRightRadius: 22,
+        padding: 20,
+        maxHeight: '75%',
+    },
+
+    locationModalHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 22,
+    },
+
+    locationModalTitle: {
+        fontSize: 19,
+        fontWeight: '700',
+        color: '#403746',
+    },
+
+    locationModalSubtitle: {
+        fontSize: 12,
+        color: '#888',
+        marginTop: 4,
+    },
+
+    locationCloseButton: {
+        fontSize: 20,
+        color: '#777',
+        padding: 5,
+    },
+
+    locationSectionTitle: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#999',
+        marginTop: 12,
+        marginBottom: 10,
+        letterSpacing: 0.7,
+    },
+
+    savedLocationItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 14,
+        borderBottomWidth: 1,
+        borderBottomColor: '#F0EDF2',
+        gap: 12,
+    },
+
+    savedLocationIcon: {
+        fontSize: 21,
+    },
+
+    savedLocationName: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: '#403746',
+    },
+
+    savedLocationAddress: {
+        fontSize: 12,
+        color: '#888',
+        marginTop: 4,
+        lineHeight: 18,
+    },
+
+    locationSelectText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#76577F',
+    },
+
+    noSavedLocation: {
+        textAlign: 'center',
+        color: '#999',
+        paddingVertical: 20,
+        fontSize: 13,
+    },
+    unavailableContainer: {
+        flex: 1,
+        backgroundColor: '#FFFFFF',
+    },
+
+    unavailableScrollContent: {
+        paddingHorizontal: 20,
+        paddingTop: 25,
+        paddingBottom: 40,
+    },
+
+    unavailableIllustration: {
+        height: 190,
+        backgroundColor: '#F7F0FF',
+        borderRadius: 20,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: 22,
+        position: 'relative',
+    },
+
+    unavailableMan: {
+        fontSize: 105,
+    },
+
+    unavailableTag: {
+        position: 'absolute',
+        top: 15,
+        right: 15,
+        backgroundColor: '#A77BC8',
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        borderRadius: 20,
+        transform: [{ rotate: '4deg' }],
+    },
+
+    unavailableTagText: {
+        color: '#FFFFFF',
+        fontSize: 12,
+        fontWeight: '700',
+    },
+
+
+    // ================= Unavailable Screen =================
+    unavailableContainer: {
+        flex: 1,
+        backgroundColor: '#FAF5FF',
+    },
+    unavailableScrollContent: {
+        paddingHorizontal: 20,
+        paddingTop: 16,
+        paddingBottom: 40,
+    },
+    unavailableHeroCard: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 24,
+        paddingVertical: 28,
+        paddingHorizontal: 20,
+        alignItems: 'center',
+        marginBottom: 20,
+        borderWidth: 1,
+        borderColor: '#EDE0FF',
+        overflow: 'hidden',
+        shadowColor: 'rgba(168, 85, 247, 0.15)',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.15,
+        shadowRadius: 14,
+        elevation: 6,
+    },
+    unavailableHeroGlow: {
+        position: 'absolute',
+        top: -60,
+        right: -60,
+        width: 180,
+        height: 180,
+        borderRadius: 90,
+        backgroundColor: 'rgba(216, 180, 254, 0.35)',
+    },
+    unavailableIllustration: {
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    unavailableMan: {
+        fontSize: 72,
+        lineHeight: 84,
+    },
+    unavailableComingSoonBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        backgroundColor: '#F3E8FF',
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        borderRadius: 20,
+        marginTop: 12,
+        borderWidth: 1,
+        borderColor: '#E9D5FF',
+    },
+    unavailablePulseDot: {
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: '#A855F7',
+    },
+    unavailableComingSoonText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#7E22CE',
+        letterSpacing: 0.3,
+    },
+    unavailableTitle: {
+        fontSize: 22,
+        fontWeight: '800',
+        color: '#1A1A1A',
+        textAlign: 'center',
+        marginBottom: 8,
+    },
+    unavailableMessage: {
+        fontSize: 14,
+        color: '#6B5B7A',
+        textAlign: 'center',
+        lineHeight: 22,
+        marginBottom: 18,
+        paddingHorizontal: 6,
+    },
+    unavailableChipsRow: {
+        flexDirection: 'row',
+        justifyContent: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginBottom: 24,
+    },
+    unavailableChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: '#FFFFFF',
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: '#EDE0FF',
+        shadowColor: 'rgba(168, 85, 247, 0.08)',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+        elevation: 2,
+    },
+    unavailableChipEmoji: {
+        fontSize: 13,
+    },
+    unavailableChipText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: '#403746',
+    },
+
+    unavailableFooterNote: {
+        marginTop: 28,
+        backgroundColor: '#F3E8FF',
+        borderRadius: 14,
+        paddingVertical: 14,
+        paddingHorizontal: 16,
+        borderWidth: 1,
+        borderColor: '#E9D5FF',
+    },
+    unavailableFooterNoteText: {
+        fontSize: 12,
+        color: '#7E22CE',
+        textAlign: 'center',
+        lineHeight: 18,
+        fontWeight: '500',
+    },
+
+    unavailableServicesHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 16,
+        marginTop: 4,
+    },
+    unavailableServicesHeaderLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        flex: 1,
+    },
+    unavailableServicesAccent: {
+        width: 4,
+        height: 34,
+        borderRadius: 2,
+        backgroundColor: '#A855F7',
+    },
+    unavailableServicesTitle: {
+        fontSize: 18,
+        fontWeight: '800',
+        color: '#1A1A1A',
+        letterSpacing: 0.2,
+    },
+    unavailableServicesSubtitle: {
+        fontSize: 12,
+        color: '#6B5B7A',
+        marginTop: 2,
+    },
+    unavailableServicesCountBadge: {
+        minWidth: 30,
+        height: 30,
+        borderRadius: 15,
+        backgroundColor: '#D8B4FE',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 10,
+    },
+    unavailableServicesCountText: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#2D1B4E',
+    },
+    unavailableServicesGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        rowGap: 12,
+    },
+    unavailableServiceCard: {
+        width: '31.5%',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 16,
+        paddingVertical: 14,
+        paddingHorizontal: 6,
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: '#F0E6FF',
+        shadowColor: 'rgba(168, 85, 247, 0.10)',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.12,
+        shadowRadius: 8,
+        elevation: 3,
+    },
+    unavailableServiceIcon: {
+        width: 52,
+        height: 52,
+        borderRadius: 26,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: 10,
+        borderWidth: 1,
+        borderColor: 'rgba(168, 85, 247, 0.12)',
+    },
+    unavailableServiceImage: {
+        width: 26,
+        height: 26,
+    },
+    unavailableServiceName: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#2D1B4E',
+        textAlign: 'center',
+        lineHeight: 15,
+        minHeight: 30,
+    },
+    unavailableServiceTag: {
+        marginTop: 8,
+        backgroundColor: '#F3E8FF',
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 8,
+    },
+    unavailableServiceTagText: {
+        fontSize: 9,
+        fontWeight: '700',
+        color: '#7E22CE',
+        letterSpacing: 0.3,
+    },
+    unavailableManImage: {
+        width: 150,
+        height: 150,
+    },
+    // ================= Available Locations =================
+    availableHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginTop: 8,
+        marginBottom: 12,
+    },
+    availableHeaderLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        flex: 1,
+    },
+    availableAccent: {
+        width: 4,
+        height: 34,
+        borderRadius: 2,
+        backgroundColor: '#00B894',
+    },
+    availableTitle: {
+        fontSize: 18,
+        fontWeight: '800',
+        color: '#1A1A1A',
+        letterSpacing: 0.2,
+    },
+    availableSubtitle: {
+        fontSize: 12,
+        color: '#6B5B7A',
+        marginTop: 2,
+    },
+    availableLocationsCard: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 18,
+        paddingHorizontal: 14,
+        paddingVertical: 4,
+        marginBottom: 26,
+        borderWidth: 1,
+        borderColor: '#E6F7F1',
+        shadowColor: 'rgba(0, 184, 148, 0.12)',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.12,
+        shadowRadius: 10,
+        elevation: 4,
+    },
+
+    availableLocationBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        backgroundColor: '#E6F7F1',
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        borderRadius: 12,
+    },
+    availableLocationDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+        backgroundColor: '#00B894',
+    },
+    availableLocationBadgeText: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#007A5E',
+    },
+
+    // ================= Available Locations =================
+    availableHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginTop: 8,
+        marginBottom: 12,
+    },
+    availableHeaderLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        flex: 1,
+    },
+    availableAccent: {
+        width: 4,
+        height: 34,
+        borderRadius: 2,
+        backgroundColor: '#00B894',
+    },
+    availableTitle: {
+        fontSize: 18,
+        fontWeight: '800',
+        color: '#1A1A1A',
+        letterSpacing: 0.2,
+    },
+    availableSubtitle: {
+        fontSize: 12,
+        color: '#6B5B7A',
+        marginTop: 2,
+    },
+    availableLocationsCard: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 18,
+        paddingHorizontal: 14,
+        paddingVertical: 6,
+        marginBottom: 26,
+        borderWidth: 1,
+        borderColor: '#E6F7F1',
+        shadowColor: 'rgba(0, 184, 148, 0.12)',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.12,
+        shadowRadius: 10,
+        elevation: 4,
+    },
+    availableCityBlock: {
+        paddingVertical: 14,
+    },
+    availableCityBlockDivider: {
+        borderBottomWidth: 1,
+        borderBottomColor: '#F0F6F4',
+    },
+    availableCityHeaderRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+    },
+    availableCityIconWrap: {
+        width: 38,
+        height: 38,
+        borderRadius: 19,
+        backgroundColor: '#E6F7F1',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: 'rgba(0, 184, 148, 0.18)',
+    },
+    availableCityIcon: {
+        fontSize: 16,
+    },
+    availableCityName: {
+        fontSize: 15,
+        fontWeight: '800',
+        color: '#1A1A1A',
+    },
+    availableCityMeta: {
+        fontSize: 11,
+        color: '#6B5B7A',
+        marginTop: 2,
+    },
+    availableAreasWrap: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginTop: 12,
+        marginLeft: 50,
+    },
+    availableAreaChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: '#F3E8FF',
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#E9D5FF',
+    },
+    availableAreaPin: {
+        fontSize: 10,
+    },
+    availableAreaChipText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: '#7E22CE',
+    },
+    availableLocationBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        backgroundColor: '#E6F7F1',
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        borderRadius: 12,
+    },
+    availableLocationDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+        backgroundColor: '#00B894',
+    },
+    availableLocationBadgeText: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#007A5E',
+    },
+    stepRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 14,
+        paddingHorizontal: 4,
+    },
+    stepDot: {
+        width: 10,
+        height: 10,
+        borderRadius: 5,
+        backgroundColor: '#E9D5FF',
+    },
+    stepDotActive: {
+        backgroundColor: '#A855F7',
+    },
+    stepLine: {
+        flex: 1,
+        height: 2,
+        backgroundColor: '#E9D5FF',
+        marginHorizontal: 4,
+    },
+    stepLabel: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#7E22CE',
+        marginTop: 6,
+        marginBottom: 10,
+        letterSpacing: 0.3,
+    },
+    chipsWrap: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginBottom: 14,
+    },
+    stateChip: {
+        paddingHorizontal: 14,
+        paddingVertical: 9,
+        borderRadius: 14,
+        backgroundColor: '#F3E8FF',
+        borderWidth: 1,
+        borderColor: '#E9D5FF',
+    },
+    stateChipActive: {
+        backgroundColor: '#A855F7',
+        borderColor: '#A855F7',
+    },
+    stateChipText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#7E22CE',
+    },
+    stateChipTextActive: {
+        color: '#FFFFFF',
+    },
+    cityChip: {
+        paddingHorizontal: 14,
+        paddingVertical: 9,
+        borderRadius: 14,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#D8B4FE',
+    },
+    cityChipActive: {
+        backgroundColor: '#D8B4FE',
+        borderColor: '#A855F7',
+    },
+    cityChipText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#403746',
+    },
+    cityChipTextActive: {
+        color: '#2D1B4E',
+    },
+    areasWrap: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginBottom: 6,
     },
 });
 
