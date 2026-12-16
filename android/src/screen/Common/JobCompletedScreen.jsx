@@ -14,14 +14,22 @@ import {
     FlatList,
     Modal,
     TouchableWithoutFeedback,
+    Platform,
+    ActivityIndicator,
+
+    PermissionsAndroid,
 } from 'react-native';
 import Video from 'react-native-video';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import RNFS from 'react-native-fs';
+import FileViewer from 'react-native-file-viewer';
 
 
 const { width, height } = Dimensions.get('window');
 
 const JobCompletedScreen = ({ navigation, route }) => {
     // States
+    const [isDownloadingInvoice, setIsDownloadingInvoice] = useState(false);
     const [rating, setRating] = useState(0);
     const [feedback, setFeedback] = useState('');
     const [selectedTip, setSelectedTip] = useState(null);
@@ -36,6 +44,8 @@ const JobCompletedScreen = ({ navigation, route }) => {
     const [isPlaying, setIsPlaying] = useState(false);
     const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
 
+
+
     // Animation values
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const slideAnim = useRef(new Animated.Value(30)).current;
@@ -46,40 +56,65 @@ const JobCompletedScreen = ({ navigation, route }) => {
     const appreciationFlatListRef = useRef(null);
 
     const COLORS = {
-        gold: '#C9A84C',
-        goldLight: '#D4AF37',
-        goldDark: '#B8943E',
-        goldFade: 'rgba(201, 168, 76, 0.1)',
+        primary: '#D8B4FE',
+        secondary: '#A855F7',
+        primaryLight: '#E9D5FF',
+        primaryDark: '#C084FC',
+        primaryFade: 'rgba(216, 180, 254, 0.1)',
         white: '#FFFFFF',
-        dark: '#1A1A1A',
-        textLight: '#666666',
-        lightBg: '#F8F6F0',
-        border: '#E8E3D8',
+        dark: '#2D1B4E',
+        textLight: '#6B5B7A',
+        lightBg: '#FAF5FF',
+        border: '#EDE0FF',
         success: '#2ECC71',
-        purple: '#6C5CE7',
-        pink: '#FD79A8',
-        blue: '#0984E3',
+        purple: '#A855F7',
+        pink: '#D8B4FE',
+        blue: '#A855F7',
         green: '#00B894',
         red: '#E17055',
         orange: '#FDCB6E',
         warning: '#F39C12',
+        txtColor: '#2D1B4E',
     };
 
     // Sample data
+    const booking = route?.params?.booking || {};
+
     const jobData = {
-        serviceName: 'Home Cleaning',
-        provider: 'Rahul Ghosh',
-        providerImage: require('../../asset/demo-user.png'),
-        date: '15 Jan 2027',
-        day: 'Friday',
-        startTime: '09:00 AM',
-        endTime: '02:30 PM',
-        address: '123, Main Street, Mumbai',
-        customerName: 'Rahul Sharma',
-        mobileNumber: '+91 98765 43210',
-        amount: '₹499',
-        email: 'rahul@email.com',
+        serviceName: booking.serviceName || 'Home Service',
+        provider: booking.partnerName || 'Partner not assigned',
+        date: booking.date || formatDate(booking.serviceDate),
+        startTime: booking.startTime,
+        endTime: booking.endTime,
+        address: booking.addressLine1 && booking.city && booking.postalCode
+            ? `${booking.addressLine1}, ${booking.city}, ${booking.postalCode}`
+            : 'Address not provided',
+        amount: booking.rate || '₹0',
+        bookingDetailId: booking.bookingDetailId || 'N/A',
+        serviceId: booking.serviceId || 'N/A',
+        // Other dynamic fields...
     };
+
+
+    const handleBookAgain = async () => {
+        try {
+            const firstName = await AsyncStorage.getItem('profileFirstName') || '';
+            const lastName = await AsyncStorage.getItem('profileLastName') || '';
+            const phone = await AsyncStorage.getItem('profilePhone') || '';
+
+            navigation.navigate('ServiceBookingScreen', {
+                serviceId: jobData.serviceId,
+                customername: `${firstName} ${lastName}`.trim(),
+                customemob: phone,
+            });
+
+        } catch (error) {
+            console.log('Book Again Error:', error);
+        }
+    };
+
+
+
 
     // Celebrating Professionals
     const celebratingProfessionals = [
@@ -97,7 +132,7 @@ const JobCompletedScreen = ({ navigation, route }) => {
             icon: require('../../asset/happy.png'),
             title: 'Welcome them with a smile',
             description: 'A warm greeting makes them feel valued',
-            color: COLORS.gold,
+            color: COLORS.primary,
             image: require('../../asset/smile.jpg'),
         },
         {
@@ -186,6 +221,88 @@ const JobCompletedScreen = ({ navigation, route }) => {
         });
     };
 
+
+
+    const handleGetInvoice = async () => {
+        try {
+            if (isDownloadingInvoice) return;
+
+            setIsDownloadingInvoice(true);
+
+            // Get encrypted booking ID
+            const encryptedBookingId =
+                jobData?.bookingDetailId;
+
+            if (!encryptedBookingId) {
+                Alert.alert('Error', 'Encrypted Booking ID not found.');
+                return;
+            }
+
+            // Get authentication token
+            const token = await AsyncStorage.getItem('token');
+
+            if (!token) {
+                Alert.alert('Error', 'Authentication token not found. Please login again.');
+                return;
+            }
+
+            // API URL
+            const apiUrl =
+                'https://www.geniushomehelp.com/api/Customer/MyInvoice' +
+                `?encripted_BookingDetailId=${encodeURIComponent(encryptedBookingId)}`;
+
+            // Save inside app's document directory
+            const fileName = `HomeHelp_Invoice_${Date.now()}.pdf`;
+            const filePath = `${RNFS.DocumentDirectoryPath}/${fileName}`;
+
+            // Download PDF
+            const download = await RNFS.downloadFile({
+                fromUrl: apiUrl,
+                toFile: filePath,
+                headers: {
+                    Accept: 'application/pdf, */*',
+                    Authorization: `Bearer ${token}`,
+                },
+            }).promise;
+
+            console.log('Invoice API status:', download.statusCode);
+            console.log('Invoice file:', filePath);
+
+            if (download.statusCode !== 200) {
+                throw new Error(`Invoice API failed: ${download.statusCode}`);
+            }
+
+            const fileExists = await RNFS.exists(filePath);
+
+            if (!fileExists) {
+                throw new Error('Invoice file not found.');
+            }
+
+            const fileSize = await RNFS.stat(filePath);
+
+            if (Number(fileSize.size) === 0) {
+                throw new Error('Downloaded invoice is empty.');
+            }
+
+            // Open PDF
+            await FileViewer.open(filePath, {
+                showOpenWithDialog: true,
+            });
+
+        } catch (error) {
+            console.log('Invoice Download Error:', error);
+
+            Alert.alert(
+                'Invoice Error',
+                error.message || 'Unable to download invoice.'
+            );
+
+        } finally {
+            setIsDownloadingInvoice(false);
+        }
+    };
+
+
     const openRatingModal = () => {
         setIsRatingModalVisible(true);
         setTimeout(() => animateModalIn(), 100);
@@ -209,20 +326,105 @@ const JobCompletedScreen = ({ navigation, route }) => {
     };
 
     const handleRating = (value) => {
-        setRating(value);
+        setRating(Number(value));
+        setTempRating(0);
     };
 
-    const handleSubmitFeedback = () => {
-        if (rating === 0) {
-            Alert.alert('Please Rate', 'Please rate the service before submitting feedback');
-            return;
-        }
-        setIsLoading(true);
-        setTimeout(() => {
-            setIsLoading(false);
+    const handleSubmitFeedback = async () => {
+        try {
+            // Validate rating
+            if (rating === 0) {
+                Alert.alert(
+                    'Please Rate',
+                    'Please rate the service before submitting feedback.'
+                );
+                return;
+            }
+
+            if (rating < 1 || rating > 5) {
+                Alert.alert('Invalid Rating', 'Rating must be between 1 and 5.');
+                return;
+            }
+
+            // Get Booking Detail ID
+            const bookingDetailId =
+                jobData?.bookingDetailId ||
+                booking?.BookingDetailId ||
+                booking?.id;
+
+            if (!bookingDetailId) {
+                Alert.alert(
+                    'Error',
+                    'Booking Detail ID not found.'
+                );
+                return;
+            }
+
+            // Get authentication token
+            const token = await AsyncStorage.getItem('token');
+
+            if (!token) {
+                Alert.alert(
+                    'Authentication Error',
+                    'Please login again.'
+                );
+                return;
+            }
+
+            setIsLoading(true);
+
+            // API URL
+            const apiUrl =
+                `https://www.geniushomehelp.com/api/Customer/review?bookingDetailId=${encodeURIComponent(bookingDetailId)}`;
+
+            // API Request
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: {
+                    Accept: '*/*',
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                    rating: Number(rating),
+                    comment: feedback.trim(),
+                }),
+            });
+
+            const result = await response.json();
+
+            console.log('Review API Response:', result);
+
+            if (!response.ok || result?.success === false) {
+                Alert.alert(
+                    'Failed',
+                    result?.message || 'Unable to submit feedback.'
+                );
+                return;
+            }
+
+            // Success
             closeRatingModal();
-            Alert.alert('Thank You!', 'Your feedback has been submitted successfully');
-        }, 1500);
+
+            setRating(0);
+            setFeedback('');
+
+            Alert.alert(
+                'Thank You!',
+                result?.message || 'Your feedback has been submitted successfully.'
+            );
+
+        } catch (error) {
+            console.log('Submit Feedback Error:', error);
+
+            Alert.alert(
+                'Error',
+                'Something went wrong while submitting your feedback.'
+            );
+
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     const handleTipSelect = (amount) => {
@@ -273,14 +475,12 @@ const JobCompletedScreen = ({ navigation, route }) => {
                 {stars.map((star) => (
                     <TouchableOpacity
                         key={star}
-                        onPress={() => onRating(star)}
-                        onPressIn={() => setTempRating(star)}
-                        onPressOut={() => setTempRating(0)}
                         activeOpacity={0.7}
+                        onPress={() => onRating(star)}
                     >
                         <Image
                             source={
-                                star <= (tempRating || rating)
+                                star <= rating
                                     ? require('../../asset/star-fill.png')
                                     : require('../../asset/star-outline.png')
                             }
@@ -288,9 +488,10 @@ const JobCompletedScreen = ({ navigation, route }) => {
                                 width: size,
                                 height: size,
                                 resizeMode: 'contain',
-                                tintColor: star <= (tempRating || rating)
-                                    ? COLORS.orange
-                                    : '#D4D4D4',
+                                tintColor:
+                                    star <= rating
+                                        ? COLORS.orange
+                                        : '#D4D4D4',
                                 marginHorizontal: 2,
                             }}
                         />
@@ -300,32 +501,18 @@ const JobCompletedScreen = ({ navigation, route }) => {
         );
     };
 
-    const renderCelebratingProfessional = ({ item ,index}) => (
+    const renderCelebratingProfessional = ({ item, index }) => (
         <View style={styles.celebratingCard}>
             <View style={styles.celebratingImageWrapper}>
-                {/* <Image source={{ uri: item.image }} style={styles.celebratingImage} /> */}
-
-
                 <Video
-                source={item.video}
-                style={styles.celebratingVideo}
-                resizeMode="cover"
-                repeat
-                muted
-                paused={currentVideoIndex !== index}
-            />
-
-                {/* <Video
-                    source={require('../../asset/videos/pr-1.mp4')}
-                    style={{ width: 250, height: 250 }}
+                    source={item.video}
+                    style={styles.celebratingVideo}
                     resizeMode="cover"
-                    paused={false}
                     repeat
-                    controls
-                /> */}
-
+                    muted
+                    paused={currentVideoIndex !== index}
+                />
             </View>
-
         </View>
     );
 
@@ -349,17 +536,14 @@ const JobCompletedScreen = ({ navigation, route }) => {
                             <View style={styles.modalHandle} />
 
                             <View style={styles.modalHeader}>
-                                <View style={[styles.modalIconContainer, { backgroundColor: COLORS.orange + '15' }]}>
-
+                                <View style={[styles.modalIconContainer, { backgroundColor: COLORS.primary + '15' }]}>
                                     <Image
-                                        source={require('../../asset/star-fill.png')} // Update the path as needed
+                                        source={require('../../asset/star-fill.png')}
                                         style={{
                                             width: 32,
                                             height: 32,
                                             resizeMode: 'contain',
-                                            tintColor: COLORS.orange
-
-
+                                            tintColor: COLORS.secondary
                                         }}
                                     />
                                 </View>
@@ -387,24 +571,23 @@ const JobCompletedScreen = ({ navigation, route }) => {
                             <TouchableOpacity
                                 style={[
                                     styles.modalPrimaryButton,
-                                    rating === 0 && styles.modalPrimaryButtonDisabled,
+                                    rating > 0 && { opacity: 1 },
+                                    rating === 0 && { opacity: 0.5 },
                                 ]}
                                 onPress={handleSubmitFeedback}
-                                disabled={rating === 0 || isLoading}
+                                disabled={isLoading}
                             >
                                 <Text style={styles.modalPrimaryButtonText}>
                                     {isLoading ? 'Submitting...' : 'Submit Feedback'}
                                 </Text>
 
                                 <Image
-                                    source={require('../../asset/right-arrow.png')} // Update the path as needed
+                                    source={require('../../asset/right-arrow.png')}
                                     style={{
                                         width: 20,
                                         height: 20,
                                         resizeMode: 'contain',
-                                        tintColor: COLORS.white
-
-
+                                        tintColor: COLORS.white,
                                     }}
                                 />
                             </TouchableOpacity>
@@ -439,17 +622,14 @@ const JobCompletedScreen = ({ navigation, route }) => {
                             <View style={styles.modalHandle} />
 
                             <View style={styles.modalHeader}>
-                                <View style={[styles.modalIconContainer, { backgroundColor: COLORS.gold + '15' }]}>
-
+                                <View style={[styles.modalIconContainer, { backgroundColor: COLORS.primary + '15' }]}>
                                     <Image
-                                        source={require('../../asset/mail.png')} // Update the path as needed
+                                        source={require('../../asset/mail.png')}
                                         style={{
                                             width: 32,
                                             height: 32,
                                             resizeMode: 'contain',
-                                            tintColor: COLORS.gold
-
-
+                                            tintColor: COLORS.secondary
                                         }}
                                     />
                                 </View>
@@ -460,16 +640,13 @@ const JobCompletedScreen = ({ navigation, route }) => {
                             </View>
 
                             <View style={styles.invoiceModalInputContainer}>
-
                                 <Image
-                                    source={require('../../asset/mail.png')} // Update the path as needed
+                                    source={require('../../asset/mail.png')}
                                     style={{
                                         width: 20,
                                         height: 20,
                                         resizeMode: 'contain',
                                         tintColor: COLORS.textLight
-
-
                                     }}
                                 />
                                 <TextInput
@@ -493,14 +670,12 @@ const JobCompletedScreen = ({ navigation, route }) => {
                                 </Text>
 
                                 <Image
-                                    source={require('../../asset/arrow-forward.png')} // Update the path as needed
+                                    source={require('../../asset/arrow-forward.png')}
                                     style={{
                                         width: 16,
                                         height: 16,
                                         resizeMode: 'contain',
                                         tintColor: COLORS.white
-
-
                                     }}
                                 />
                             </TouchableOpacity>
@@ -527,7 +702,7 @@ const JobCompletedScreen = ({ navigation, route }) => {
                             width: 24,
                             height: 24,
                             resizeMode: 'contain',
-                            tintColor: COLORS.white, // Remove this if your PNGs already have the desired color
+                            tintColor: COLORS.white,
                         }}
                     />
                 </View>
@@ -539,24 +714,21 @@ const JobCompletedScreen = ({ navigation, route }) => {
 
     return (
         <View style={styles.container}>
-            <StatusBar barStyle="light-content" backgroundColor="#C9A84C" />
+            <StatusBar barStyle="dark-content" backgroundColor="#D8B4FE" />
 
-            {/* Header - Gold Background */}
+            {/* Header - Primary Background */}
             <View style={styles.header}>
                 <TouchableOpacity
                     style={styles.backButton}
                     onPress={() => navigation.goBack()}
                 >
-
                     <Image
-                        source={require('../../asset/arrow-back.png')} // Update the path as needed
+                        source={require('../../asset/arrow-back.png')}
                         style={{
                             width: 24,
                             height: 24,
                             resizeMode: 'contain',
-                            tintColor: COLORS.white
-
-
+                            tintColor: COLORS.txtColor
                         }}
                     />
                 </TouchableOpacity>
@@ -577,16 +749,13 @@ const JobCompletedScreen = ({ navigation, route }) => {
                 <View style={styles.successContainer}>
                     <View style={styles.successIconWrapper}>
                         <View style={styles.successIcon}>
-
                             <Image
-                                source={require('../../asset/checked.png')} // Update the path as needed
+                                source={require('../../asset/checked.png')}
                                 style={{
                                     width: 32,
                                     height: 32,
                                     resizeMode: 'contain',
                                     tintColor: COLORS.white
-
-
                                 }}
                             />
                         </View>
@@ -597,151 +766,99 @@ const JobCompletedScreen = ({ navigation, route }) => {
                 </View>
 
                 {/* Book Again Button */}
-                <TouchableOpacity style={styles.bookAgainButton}>
+                <TouchableOpacity style={styles.bookAgainButton}
+
+                    onPress={() => handleBookAgain({
+                        
+                    })}>
                     <Text style={styles.bookAgainText}>Book Again</Text>
 
                     <Image
-                        source={require('../../asset/arrow-forward.png')} // Update the path as needed
+                        source={require('../../asset/arrow-forward.png')}
                         style={{
                             width: 16,
                             height: 16,
                             resizeMode: 'contain',
                             tintColor: COLORS.white
-
-
                         }}
                     />
                 </TouchableOpacity>
 
                 {/* Invoice Button */}
-                <TouchableOpacity style={styles.invoiceButton} onPress={openInvoiceModal}>
+                <TouchableOpacity
+                    style={styles.invoiceButton}
+                    onPress={handleGetInvoice}
+                    disabled={isDownloadingInvoice}
+                >
                     <View style={styles.invoiceButtonLeft}>
-
                         <Image
-                            source={require('../../asset/invoice.png')} // Update the path as needed
+                            source={require('../../asset/invoice.png')}
                             style={{
                                 width: 20,
                                 height: 20,
                                 resizeMode: 'contain',
-                                tintColor: COLORS.gold
-
-
+                                tintColor: COLORS.secondary,
                             }}
                         />
-                        <Text style={styles.invoiceButtonText}>Get Invoice</Text>
+
+                        <Text style={styles.invoiceButtonText}>
+                            {isDownloadingInvoice
+                                ? 'Downloading...'
+                                : 'Get Invoice'}
+                        </Text>
                     </View>
 
-                    <Image
-                        source={require('../../asset/arrow-forward.png')} // Update the path as needed
-                        style={{
-                            width: 16,
-                            height: 16,
-                            resizeMode: 'contain',
-                            tintColor: COLORS.textLight
-
-
-                        }}
-                    />
+                    {isDownloadingInvoice ? (
+                        <ActivityIndicator color={COLORS.secondary} />
+                    ) : (
+                        <Image
+                            source={require('../../asset/arrow-forward.png')}
+                            style={{
+                                width: 16,
+                                height: 16,
+                                resizeMode: 'contain',
+                                tintColor: COLORS.textLight,
+                            }}
+                        />
+                    )}
                 </TouchableOpacity>
-
                 {/* Service Partner */}
                 <View style={styles.partnerContainer}>
                     <Text style={styles.sectionTitle}>Service Partner</Text>
                     <TouchableOpacity style={styles.partnerCard} onPress={() => navigation.navigate('ProfessionalDetailsScreen', { provider: jobData.provider })}>
-                        <Image source={jobData.providerImage} style={styles.partnerImage} />
+                        <Image
+                            source={require('../../asset/worker.png')}
+                            style={styles.partnerImage}
+                        />
                         <View style={styles.partnerInfo}>
                             <Text style={styles.partnerName}>{jobData.provider}</Text>
                             <Text style={styles.partnerService}>{jobData.serviceName}</Text>
-                            <View style={styles.partnerRating}>
 
-                                <Image
-                                    source={require('../../asset/star-fill.png')} // Update the path as needed
-                                    style={{
-                                        width: 14,
-                                        height: 14,
-                                        resizeMode: 'contain',
-                                        tintColor: COLORS.orange
-
-
-                                    }}
-                                />
-                                <Image
-                                    source={require('../../asset/star-fill.png')} // Update the path as needed
-                                    style={{
-                                        width: 14,
-                                        height: 14,
-                                        resizeMode: 'contain',
-                                        tintColor: COLORS.orange
-
-
-                                    }}
-                                />
-                                <Image
-                                    source={require('../../asset/star-fill.png')} // Update the path as needed
-                                    style={{
-                                        width: 14,
-                                        height: 14,
-                                        resizeMode: 'contain',
-                                        tintColor: COLORS.orange
-
-
-                                    }}
-                                />
-                                <Image
-                                    source={require('../../asset/star-fill.png')} // Update the path as needed
-                                    style={{
-                                        width: 14,
-                                        height: 14,
-                                        resizeMode: 'contain',
-                                        tintColor: COLORS.orange
-
-
-                                    }}
-                                />
-                                <Image
-                                    source={require('../../asset/star-half.png')} // Update the path as needed
-                                    style={{
-                                        width: 14,
-                                        height: 14,
-                                        resizeMode: 'contain',
-                                        tintColor: COLORS.orange
-
-
-                                    }}
-                                />
-                                <Text style={styles.partnerRatingText}>4.8</Text>
-                            </View>
                         </View>
-                        <TouchableOpacity style={styles.partnerCallButton}>
-
+                        {/* <TouchableOpacity style={styles.partnerCallButton}>
                             <Image
-                                source={require('../../asset/telephone.png')} // Update the path as needed
+                                source={require('../../asset/telephone.png')}
                                 style={{
                                     width: 20,
                                     height: 20,
                                     resizeMode: 'contain',
                                     tintColor: COLORS.white
-
-
                                 }}
                             />
-                        </TouchableOpacity>
+                        </TouchableOpacity> */}
                     </TouchableOpacity>
                 </View>
 
                 {/* Rating Button */}
                 <TouchableOpacity style={styles.ratingButton} onPress={openRatingModal}>
                     <View style={styles.ratingButtonLeft}>
-
                         <Image
-                            source={require('../../asset/star-outline.png')} // Update the path as needed
+                            source={require('../../asset/star-outline.png')}
                             style={{
                                 width: 22,
                                 height: 22,
                                 resizeMode: 'contain',
-                                tintColor: COLORS.gold
-
-
+                                tintColor: COLORS.secondary
                             }}
                         />
                         <View>
@@ -751,20 +868,18 @@ const JobCompletedScreen = ({ navigation, route }) => {
                     </View>
 
                     <Image
-                        source={require('../../asset/arrow-forward.png')} // Update the path as needed
+                        source={require('../../asset/arrow-forward.png')}
                         style={{
                             width: 16,
                             height: 16,
                             resizeMode: 'contain',
                             tintColor: COLORS.textLight
-
-
                         }}
                     />
                 </TouchableOpacity>
 
                 {/* Tip Section */}
-                <View style={styles.tipContainer}>
+                {/* <View style={styles.tipContainer}>
                     <Text style={styles.sectionTitle}>Tip the Professional</Text>
                     <Text style={styles.tipNote}>100% goes to the professional</Text>
 
@@ -832,7 +947,7 @@ const JobCompletedScreen = ({ navigation, route }) => {
                             </Text>
                         </TouchableOpacity>
                     )}
-                </View>
+                </View> */}
 
                 {/* Booking Details - Short & Compact */}
                 <View style={styles.bookingDetailsContainer}>
@@ -841,16 +956,13 @@ const JobCompletedScreen = ({ navigation, route }) => {
                         {/* Row 1: Date & Time */}
                         <View style={styles.detailRow}>
                             <View style={styles.detailIconBox}>
-
                                 <Image
-                                    source={require('../../asset/calendar-outline.png')} // Update the path as needed
+                                    source={require('../../asset/calendar-outline.png')}
                                     style={{
                                         width: 16,
                                         height: 16,
                                         resizeMode: 'contain',
-                                        tintColor: COLORS.gold
-
-
+                                        tintColor: COLORS.secondary
                                     }}
                                 />
                             </View>
@@ -863,16 +975,13 @@ const JobCompletedScreen = ({ navigation, route }) => {
                         {/* Row 2: Address */}
                         <View style={styles.detailRow}>
                             <View style={styles.detailIconBox}>
-
                                 <Image
-                                    source={require('../../asset/location-outline.png')} // Update the path as needed
+                                    source={require('../../asset/location-outline.png')}
                                     style={{
                                         width: 16,
                                         height: 16,
                                         resizeMode: 'contain',
-                                        tintColor: COLORS.gold
-
-
+                                        tintColor: COLORS.secondary
                                     }}
                                 />
                             </View>
@@ -882,40 +991,18 @@ const JobCompletedScreen = ({ navigation, route }) => {
                         </View>
 
                         {/* Row 3: Customer & Mobile */}
-                        <View style={styles.detailRow}>
-                            <View style={styles.detailIconBox}>
 
-                                <Image
-                                    source={require('../../asset/person-outline.png')} // Update the path as needed
-                                    style={{
-                                        width: 16,
-                                        height: 16,
-                                        resizeMode: 'contain',
-                                        tintColor: COLORS.gold
-
-
-                                    }}
-                                />
-                            </View>
-                            <View style={styles.detailContent}>
-                                <Text style={styles.detailValue}>{jobData.customerName}</Text>
-                                <Text style={styles.detailSubValue}>{jobData.mobileNumber}</Text>
-                            </View>
-                        </View>
 
                         {/* Row 4: Amount */}
                         <View style={[styles.detailRow, styles.detailRowLast]}>
-                            <View style={[styles.detailIconBox, { backgroundColor: COLORS.gold + '15' }]}>
-
+                            <View style={[styles.detailIconBox, { backgroundColor: COLORS.primary + '15' }]}>
                                 <Image
-                                    source={require('../../asset/rupee.png')} // Update the path as needed
+                                    source={require('../../asset/rupee.png')}
                                     style={{
                                         width: 16,
                                         height: 16,
                                         resizeMode: 'contain',
-                                        tintColor: COLORS.gold
-
-
+                                        tintColor: COLORS.secondary
                                     }}
                                 />
                             </View>
@@ -926,28 +1013,21 @@ const JobCompletedScreen = ({ navigation, route }) => {
                     </View>
                 </View>
 
-                {/* Celebrating Professionals */}
-               
-
                 {/* Appreciation Section with Auto-Scroll Images - Increased Height */}
-
-
                 <View style={styles.appreciationContainer}>
                     <Text style={styles.appreciationTitle}>Our professionals work hard.</Text>
                     <Text style={styles.appreciationSubtitle}>Your small gesture makes a difference.</Text>
 
                     <View style={styles.appreciationTips}>
                         <View style={styles.appreciationTip}>
-                            <View style={[styles.appreciationTipIcon, { backgroundColor: COLORS.gold }]}>
-
-
+                            <View style={[styles.appreciationTipIcon, { backgroundColor: COLORS.primary }]}>
                                 <Image
                                     source={require('../../asset/happy.png')}
                                     style={{
                                         width: 18,
                                         height: 18,
                                         resizeMode: 'contain',
-                                        tintColor: COLORS.white, // Remove this if your PNGs already have the desired color
+                                        tintColor: COLORS.white,
                                     }}
                                 />
                             </View>
@@ -965,7 +1045,7 @@ const JobCompletedScreen = ({ navigation, route }) => {
                                         width: 18,
                                         height: 18,
                                         resizeMode: 'contain',
-                                        tintColor: COLORS.white, // Remove this if your PNGs already have the desired color
+                                        tintColor: COLORS.white,
                                     }}
                                 />
                             </View>
@@ -983,7 +1063,7 @@ const JobCompletedScreen = ({ navigation, route }) => {
                                         width: 18,
                                         height: 18,
                                         resizeMode: 'contain',
-                                        tintColor: COLORS.white, // Remove this if your PNGs already have the desired color
+                                        tintColor: COLORS.white,
                                     }}
                                 />
                             </View>
@@ -1011,7 +1091,7 @@ const JobCompletedScreen = ({ navigation, route }) => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: '#FAF5FF',
     },
     header: {
         flexDirection: 'row',
@@ -1019,18 +1099,18 @@ const styles = StyleSheet.create({
         paddingHorizontal: 20,
         paddingTop: 50,
         paddingBottom: 16,
-        backgroundColor: '#C9A84C',
+        backgroundColor: '#D8B4FE',
         borderBottomWidth: 1,
-        borderBottomColor: 'rgba(255,255,255,0.1)',
+        borderBottomColor: '#F0E6FF',
     },
     backButton: {
         padding: 4,
         marginRight: 12,
     },
     headerTitle: {
-        fontSize: 18,
+        fontSize: 20,
         fontWeight: '700',
-        color: '#FFFFFF',
+        color: '#2D1B4E',
         flex: 1,
     },
     content: {
@@ -1063,17 +1143,17 @@ const styles = StyleSheet.create({
     successTitle: {
         fontSize: 22,
         fontWeight: '700',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
     },
     successSubtitle: {
         fontSize: 14,
-        color: '#666666',
+        color: '#6B5B7A',
         marginTop: 2,
     },
     successDivider: {
         width: 40,
         height: 3,
-        backgroundColor: '#C9A84C',
+        backgroundColor: '#A855F7',
         borderRadius: 2,
         marginTop: 12,
     },
@@ -1082,12 +1162,12 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'flex-end',
-        backgroundColor: '#C9A84C',
+        backgroundColor: '#A855F7',
         paddingVertical: 14,
         paddingHorizontal: 20,
         borderRadius: 14,
         marginTop: 4,
-        shadowColor: 'rgba(201, 168, 76, 0.3)',
+        shadowColor: 'rgba(216, 180, 254, 0.3)',
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.2,
         shadowRadius: 8,
@@ -1097,7 +1177,7 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: '600',
         color: '#FFFFFF',
-        flex:1
+        flex: 1
     },
     // Invoice Button
     invoiceButton: {
@@ -1109,7 +1189,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: 4,
         marginTop: 8,
         borderBottomWidth: 1,
-        borderBottomColor: '#F0EDE8',
+        borderBottomColor: '#F0E6FF',
     },
     invoiceButtonLeft: {
         flexDirection: 'row',
@@ -1119,7 +1199,7 @@ const styles = StyleSheet.create({
     invoiceButtonText: {
         fontSize: 15,
         fontWeight: '500',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
     },
     // Partner Section
     partnerContainer: {
@@ -1128,7 +1208,7 @@ const styles = StyleSheet.create({
     sectionTitle: {
         fontSize: 16,
         fontWeight: '700',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
         marginBottom: 5,
     },
     partnerCard: {
@@ -1138,7 +1218,7 @@ const styles = StyleSheet.create({
         paddingVertical: 12,
         paddingHorizontal: 4,
         borderBottomWidth: 1,
-        borderBottomColor: '#F0EDE8',
+        borderBottomColor: '#F0E6FF',
     },
     partnerImage: {
         width: 56,
@@ -1152,11 +1232,11 @@ const styles = StyleSheet.create({
     partnerName: {
         fontSize: 16,
         fontWeight: '600',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
     },
     partnerService: {
         fontSize: 13,
-        color: '#666666',
+        color: '#6B5B7A',
         marginTop: 1,
     },
     partnerRating: {
@@ -1168,14 +1248,14 @@ const styles = StyleSheet.create({
     partnerRatingText: {
         fontSize: 12,
         fontWeight: '600',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
         marginLeft: 4,
     },
     partnerCallButton: {
         width: 40,
         height: 40,
         borderRadius: 20,
-        backgroundColor: '#C9A84C',
+        backgroundColor: '#D8B4FE',
         justifyContent: 'center',
         alignItems: 'center',
     },
@@ -1189,7 +1269,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: 4,
         marginTop: 4,
         borderBottomWidth: 1,
-        borderBottomColor: '#F0EDE8',
+        borderBottomColor: '#F0E6FF',
     },
     ratingButtonLeft: {
         flexDirection: 'row',
@@ -1199,11 +1279,11 @@ const styles = StyleSheet.create({
     ratingButtonTitle: {
         fontSize: 15,
         fontWeight: '600',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
     },
     ratingButtonSubtitle: {
         fontSize: 12,
-        color: '#666666',
+        color: '#6B5B7A',
         marginTop: 1,
     },
     // Tip Section
@@ -1212,7 +1292,7 @@ const styles = StyleSheet.create({
     },
     tipNote: {
         fontSize: 12,
-        color: '#666666',
+        color: '#6B5B7A',
         marginBottom: 10,
     },
     tipOptions: {
@@ -1225,18 +1305,18 @@ const styles = StyleSheet.create({
         paddingVertical: 12,
         borderRadius: 12,
         borderWidth: 2,
-        borderColor: '#E8E3D8',
+        borderColor: '#EDE0FF',
         alignItems: 'center',
         backgroundColor: '#FFFFFF',
     },
     tipOptionSelected: {
-        borderColor: '#C9A84C',
-        backgroundColor: '#C9A84C',
+        borderColor: '#D8B4FE',
+        backgroundColor: '#D8B4FE',
     },
     tipOptionText: {
         fontSize: 14,
         fontWeight: '600',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
     },
     tipOptionTextSelected: {
         color: '#FFFFFF',
@@ -1253,12 +1333,12 @@ const styles = StyleSheet.create({
         paddingHorizontal: 16,
         paddingVertical: 12,
         fontSize: 14,
-        color: '#1A1A1A',
+        color: '#2D1B4E',
         borderWidth: 1,
-        borderColor: '#E8E3D8',
+        borderColor: '#EDE0FF',
     },
     customTipApply: {
-        backgroundColor: '#C9A84C',
+        backgroundColor: '#D8B4FE',
         paddingHorizontal: 20,
         borderRadius: 10,
         justifyContent: 'center',
@@ -1269,11 +1349,11 @@ const styles = StyleSheet.create({
         color: '#FFFFFF',
     },
     payNowButton: {
-        backgroundColor: '#C9A84C',
+        backgroundColor: '#D8B4FE',
         paddingVertical: 14,
         borderRadius: 12,
         alignItems: 'center',
-        shadowColor: 'rgba(201, 168, 76, 0.3)',
+        shadowColor: 'rgba(216, 180, 254, 0.3)',
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.2,
         shadowRadius: 8,
@@ -1300,7 +1380,7 @@ const styles = StyleSheet.create({
         paddingVertical: 8,
         paddingHorizontal: 4,
         borderBottomWidth: 1,
-        borderBottomColor: '#F0EDE8',
+        borderBottomColor: '#F0E6FF',
     },
     detailRowLast: {
         borderBottomWidth: 0,
@@ -1324,16 +1404,16 @@ const styles = StyleSheet.create({
     },
     detailValue: {
         fontSize: 13,
-        color: '#1A1A1A',
+        color: '#2D1B4E',
         fontWeight: '500',
     },
     detailSubValue: {
         fontSize: 12,
-        color: '#666666',
+        color: '#6B5B7A',
         marginTop: 1,
     },
     amountValue: {
-        color: '#C9A84C',
+        color: '#A855F7',
         fontWeight: '700',
         fontSize: 15,
     },
@@ -1343,7 +1423,7 @@ const styles = StyleSheet.create({
     },
     celebratingSubtitle: {
         fontSize: 12,
-        color: '#999999',
+        color: '#9E8FB0',
         marginBottom: 5,
     },
     celebratingList: {
@@ -1365,7 +1445,7 @@ const styles = StyleSheet.create({
         width: width * 0.8,
         height: width * 0.6,
         borderRadius: 20,
-        overflow: 'hidden',   // Required for rounded corners
+        overflow: 'hidden',
         backgroundColor: '#000',
     },
     celebratingImage: {
@@ -1389,13 +1469,13 @@ const styles = StyleSheet.create({
     celebratingName: {
         fontSize: 13,
         fontWeight: '600',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
         marginTop: 8,
         textAlign: 'center',
     },
     celebratingRole: {
         fontSize: 11,
-        color: '#666666',
+        color: '#6B5B7A',
         textAlign: 'center',
         marginTop: 2,
     },
@@ -1408,11 +1488,11 @@ const styles = StyleSheet.create({
     appreciationTitle: {
         fontSize: 16,
         fontWeight: '700',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
     },
     appreciationSubtitle: {
         fontSize: 13,
-        color: '#666666',
+        color: '#6B5B7A',
         marginTop: 2,
     },
     appreciationCarousel: {
@@ -1475,7 +1555,7 @@ const styles = StyleSheet.create({
         backgroundColor: '#D4D4D4',
     },
     appreciationDotActive: {
-        backgroundColor: '#C9A84C',
+        backgroundColor: '#A855F7',
         width: 24,
     },
     footerSpacer: {
@@ -1519,12 +1599,12 @@ const styles = StyleSheet.create({
     modalTitle: {
         fontSize: 22,
         fontWeight: '700',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
         marginBottom: 4,
     },
     modalSubtitle: {
         fontSize: 14,
-        color: '#666666',
+        color: '#6B5B7A',
         textAlign: 'center',
         lineHeight: 20,
     },
@@ -1533,12 +1613,12 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 10,
-        backgroundColor: '#C9A84C',
+        backgroundColor: '#A855F7',
         paddingVertical: 16,
         paddingHorizontal: 32,
         borderRadius: 14,
         width: '100%',
-        shadowColor: 'rgba(201, 168, 76, 0.3)',
+        shadowColor: 'rgba(216, 180, 254, 0.3)',
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.2,
         shadowRadius: 8,
@@ -1560,7 +1640,7 @@ const styles = StyleSheet.create({
     },
     modalCloseText: {
         fontSize: 14,
-        color: '#999',
+        color: '#9E8FB0',
         fontWeight: '500',
     },
     modalFeedbackContainer: {
@@ -1570,19 +1650,19 @@ const styles = StyleSheet.create({
     modalFeedbackLabel: {
         fontSize: 14,
         fontWeight: '600',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
         marginBottom: 8,
     },
     modalFeedbackInput: {
-        backgroundColor: '#F8F6F0',
+        backgroundColor: '#FAF5FF',
         borderRadius: 12,
         padding: 12,
         fontSize: 14,
-        color: '#1A1A1A',
+        color: '#2D1B4E',
         minHeight: 80,
         textAlignVertical: 'top',
         borderWidth: 1,
-        borderColor: '#E8E3D8',
+        borderColor: '#EDE0FF',
         width: '100%',
     },
     starRatingContainer: {
@@ -1597,19 +1677,19 @@ const styles = StyleSheet.create({
     invoiceModalInputContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F8F6F0',
+        backgroundColor: '#FAF5FF',
         borderRadius: 12,
         paddingHorizontal: 16,
         paddingVertical: 12,
         marginBottom: 16,
         borderWidth: 1,
-        borderColor: '#E8E3D8',
+        borderColor: '#EDE0FF',
         width: '100%',
     },
     invoiceModalInput: {
         flex: 1,
         fontSize: 15,
-        color: '#1A1A1A',
+        color: '#2D1B4E',
         marginLeft: 10,
         paddingVertical: 0,
     },
@@ -1629,7 +1709,7 @@ const styles = StyleSheet.create({
         backgroundColor: '#FFFFFF',
         borderRadius: 10,
         borderWidth: 1,
-        borderColor: '#F0EDE8',
+        borderColor: '#F0E6FF',
     },
     appreciationTipIcon: {
         width: 36,
@@ -1644,11 +1724,11 @@ const styles = StyleSheet.create({
     appreciationTipTitle: {
         fontSize: 13,
         fontWeight: '600',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
     },
     appreciationTipDesc: {
         fontSize: 11,
-        color: '#999999',
+        color: '#9E8FB0',
         marginTop: 1,
     },
 });

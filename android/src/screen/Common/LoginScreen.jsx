@@ -27,6 +27,7 @@ import {
     getMessaging,
     getToken,
 } from '@react-native-firebase/messaging';
+import DeviceInfo from 'react-native-device-info';
 
 
 
@@ -49,6 +50,9 @@ const LoginScreen = ({ navigation }) => {
     const [isMpinModalVisible, setIsMpinModalVisible] = useState(false);
     const [mpinStep, setMpinStep] = useState('set');
     const [isPreparingDashboard, setIsPreparingDashboard] = useState(false);
+
+    const [fcmToken, setFcmToken] = useState('');
+    const [deviceID, setDeviceID] = useState('');
 
     // Refs
     const otpInputs = useRef([]);
@@ -145,6 +149,7 @@ const LoginScreen = ({ navigation }) => {
 
     useEffect(() => {
         getFCMToken();
+        getDeviceId();
     }, []);
 
 
@@ -154,12 +159,28 @@ const LoginScreen = ({ navigation }) => {
             const messagingInstance = getMessaging();
 
             const token = await getToken(messagingInstance);
+            setFcmToken(token);
 
             console.log('FCM DEVICE TOKEN:', token);
 
             return token;
         } catch (error) {
             console.log('FCM TOKEN ERROR:', error);
+            return null;
+        }
+    };
+
+    const getDeviceId = async () => {
+        try {
+            const deviceId = await DeviceInfo.getUniqueId();
+
+            console.log('DEVICE ID:', deviceId);
+
+            await AsyncStorage.setItem('deviceId', deviceId);
+            setDeviceID(deviceId);
+            return deviceId;
+        } catch (error) {
+            console.log('DEVICE ID ERROR:', error);
             return null;
         }
     };
@@ -234,15 +255,14 @@ const LoginScreen = ({ navigation }) => {
             const response = await axios.post(API.SEND_OTP, {
                 mobileNo: phoneNumber,
                 loginType: 'Customer',
+                fcmToken: fcmToken,
+                deviceId: deviceID,
             });
 
             console.log('SEND OTP RESPONSE:', response.data);
 
             if (response.data?.success === true) {
-                Alert.alert(
-                    'OTP Sent',
-                    response.data?.message || 'Unable to send OTP'
-                );
+                
                 setTimer(30);
                 setCanResend(false);
                 setOtp(['', '', '', '']);

@@ -14,7 +14,7 @@ const API = {
     CUSTOMER_SERVICES: `${BASE_URL}/Service/list-for-customer`,
     CUSTOMER_SERVICE_DETAILS: `${BASE_URL}/Service/get-for-customer`,
 
-    CUSTOMER_BOOKING: `${BASE_URL}/Booking`,
+    CUSTOMER_BOOKING: `${BASE_URL}/Booking/v2`,
     CUSTOMER_MY_BOOKINGS: `${BASE_URL}/Booking/customer/my-bookings`,
     CUSTOMER_DASHBOARD: `${BASE_URL}/Customer/dashboard`,
 };

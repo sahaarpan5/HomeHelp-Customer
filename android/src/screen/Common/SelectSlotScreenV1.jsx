@@ -125,6 +125,99 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
     };
 
 
+    const fetchFavoritePartners = async (
+        serviceId,
+        date,
+        time,
+        hours = 1
+    ) => {
+        if (!serviceId || !date || !time) return;
+
+        const timeRange = getBookingTimeRange(time, hours);
+        const formattedDate = formatServiceDate(date);
+
+        if (!timeRange.startTime || !timeRange.endTime || !formattedDate) {
+            return;
+        }
+
+        const key = `${serviceId}-${formattedDate}-${time}-${hours}`;
+
+        try {
+            setFavoritePartnersLoading(prev => ({
+                ...prev,
+                [key]: true,
+            }));
+
+            const token = await AsyncStorage.getItem('token');
+
+            if (!token) {
+                console.log('Authentication token not found');
+                return;
+            }
+
+            const response = await axios.post(
+                'https://www.geniushomehelp.com/api/Booking/favourite-partners',
+                {
+                    serviceId: String(serviceId),
+                    startTime: timeRange.startTime,
+                    endTime: timeRange.endTime,
+                    serviceRequestDate: formattedDate,
+                },
+                {
+                    headers: {
+                        Accept: '*/*',
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
+
+            console.log(
+                'Favorite Partners Response:',
+                response.data
+            );
+
+            const partners = Array.isArray(response.data)
+                ? response.data.map(item => ({
+                    id: item.partnerId,
+                    partnerId: item.partnerId,
+                    name: item.partnerName,
+                    image: `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                        item.partnerName
+                    )}&background=A855F7&color=fff&size=150`,
+                    rating: 0,
+                    jobsCompleted: item.completedBookings || 0,
+                    experience: 'Home Service Professional',
+                    isAny: false,
+                    isActive: true,
+                }))
+                : [];
+
+            setFavoritePartners(prev => ({
+                ...prev,
+                [key]: partners,
+            }));
+
+        } catch (error) {
+            console.log(
+                'Favorite Partners API Error:',
+                error?.response?.data || error.message
+            );
+
+            setFavoritePartners(prev => ({
+                ...prev,
+                [key]: [],
+            }));
+
+        } finally {
+            setFavoritePartnersLoading(prev => ({
+                ...prev,
+                [key]: false,
+            }));
+        }
+    };
+
+
     const formatServiceDate = date => {
         if (!date) {
             return '';
@@ -221,6 +314,9 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
 
     const [scheduleType, setScheduleType] =
         useState('same');
+
+    const [favoritePartners, setFavoritePartners] = useState({});
+    const [favoritePartnersLoading, setFavoritePartnersLoading] = useState({});
 
     /*
     |--------------------------------------------------------------------------
@@ -647,7 +743,7 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
     const removeServicesFromCart = async () => {
         try {
             await AsyncStorage.removeItem('selectedServices');
-             await cancelCartReminder();
+            await cancelCartReminder();
 
             console.log('Cart cleared successfully');
         } catch (error) {
@@ -667,7 +763,7 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
             const token = await AsyncStorage.getItem('token');
 
             const response = await axios.post(
-                'https://www.geniushomehelp.com/api/Booking/validate-payment',
+                'https://www.geniushomehelp.com/api/Booking/validate-payment-v2',
                 {
                     orderId,
                     paymentId,
@@ -1522,35 +1618,29 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
     |--------------------------------------------------------------------------
     */
 
-    const updateCommonDateTime = (
-        date,
-        serviceId,
-        time
-    ) => {
+    const updateCommonDateTime = (date, serviceId, time) => {
+        const currentItem =
+            commonDateServices[date]?.[serviceId] || {};
 
-        setCommonDateServices(
-            prev => {
+        const hours = Number(currentItem.hours) || 1;
 
-                const dateData =
-                    prev[date] || {};
+        setCommonDateServices(prev => {
+            const dateData = prev[date] || {};
 
-                return {
-                    ...prev,
-
-                    [date]: {
-                        ...dateData,
-
-                        [serviceId]: {
-                            ...dateData[
-                            serviceId
-                            ],
-
-                            time,
-                        },
+            return {
+                ...prev,
+                [date]: {
+                    ...dateData,
+                    [serviceId]: {
+                        ...dateData[serviceId],
+                        time,
+                        professional: null,
                     },
-                };
-            }
-        );
+                },
+            };
+        });
+
+        fetchFavoritePartners(serviceId, date, time, hours);
     };
 
     /*
@@ -1726,37 +1816,30 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
     |--------------------------------------------------------------------------
     */
 
-    const updateServiceDateTime = (
-        serviceId,
-        date,
-        time
-    ) => {
+    const updateServiceDateTime = (serviceId, date, time) => {
+        const currentItem = (serviceSchedules[serviceId] || [])
+            .find(item => item.date === date);
 
-        setServiceSchedules(
-            prev => {
+        const hours = Number(currentItem?.hours) || 1;
 
-                const current =
-                    prev[
-                    serviceId
-                    ] || [];
+        setServiceSchedules(prev => {
+            const current = prev[serviceId] || [];
 
-                return {
-                    ...prev,
+            return {
+                ...prev,
+                [serviceId]: current.map(item =>
+                    item.date === date
+                        ? {
+                            ...item,
+                            time,
+                            professional: null,
+                        }
+                        : item
+                ),
+            };
+        });
 
-                    [serviceId]:
-                        current.map(
-                            item =>
-                                item.date ===
-                                    date
-                                    ? {
-                                        ...item,
-                                        time,
-                                    }
-                                    : item
-                        ),
-                };
-            }
-        );
+        fetchFavoritePartners(serviceId, date, time, hours);
     };
 
     /*
@@ -2341,8 +2424,14 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
                         notes:
                             slot.notes || 'string',
 
-                        PartnerID:
-                            slot.PartnerID || '',
+                        PartnerID: slot.professional?.isAny
+                            ? ''
+                            : (
+                                slot.professional?.partnerId ||
+                                slot.professional?.id ||
+                                slot.PartnerID ||
+                                ''
+                            ),
                     };
                 }),
             };
@@ -2486,9 +2575,34 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
         value,
         onSelect,
         date,
-        time
+        time,
+        serviceId,
+        hours = 1
     ) => {
-        const availableProfessionals = getAvailableProfessionals(date, time);
+        const formattedDate = formatServiceDate(date);
+
+        const key = `${serviceId}-${formattedDate}-${time}-${hours}`;
+
+        const partners = favoritePartners[key] || [];
+
+        const isLoading = favoritePartnersLoading[key];
+
+        const ANY_PROFESSIONAL = {
+            id: 'ANY',
+            partnerId: '',
+            name: 'Any Professional',
+            image: 'https://ui-avatars.com/api/?name=Any+Professional&background=A855F7&color=fff&size=150',
+            rating: 0,
+            jobsCompleted: 0,
+            experience: 'All professionals',
+            isAny: true,
+            isActive: true,
+        };
+
+        const availableProfessionals = [
+            ANY_PROFESSIONAL,
+            ...partners,
+        ];
 
         return (
             <View>
@@ -2498,29 +2612,32 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
 
                 {!date || !time ? (
                     <Text style={styles.professionalHintText}>
-                        Select a date and time to see available professionals.
+                        Select a date and time to see favorite professionals.
                     </Text>
-                ) : availableProfessionals.length === 0 ? (
-                    <Text style={styles.noAvailabilityText}>
-                        No professional is available at the selected date and time.
-                    </Text>
+                ) : isLoading ? (
+                    <ActivityIndicator
+                        size="small"
+                        color={COLORS.purple}
+                        style={{ marginVertical: 15 }}
+                    />
                 ) : (
                     <FlatList
                         data={availableProfessionals}
                         numColumns={2}
                         scrollEnabled={false}
                         columnWrapperStyle={styles.professionalColumn}
-                        keyExtractor={item => item.id}
+                        keyExtractor={item => String(item.id)}
                         renderItem={({ item }) => {
-                            const isSelected = value?.id === item.id;
-                            const availabilityText = getCurrentDateAvailabilityText(item);
+                            const isSelected =
+                                value?.id === item.id;
 
                             return (
                                 <View style={styles.professionalMiniWrapper}>
                                     <TouchableOpacity
                                         style={[
                                             styles.professionalMiniCard,
-                                            isSelected && styles.professionalMiniCardSelected,
+                                            isSelected &&
+                                            styles.professionalMiniCardSelected,
                                         ]}
                                         onPress={() => onSelect(item)}
                                     >
@@ -2537,37 +2654,20 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
                                         </Text>
 
                                         {!item.isAny && (
-                                            <View style={styles.miniRating}>
-                                                {renderStars(item.rating, 10)}
-                                                <Text style={styles.miniRatingText}>
-                                                    {item.rating}
-                                                </Text>
-                                            </View>
-                                        )}
-
-                                        {/* <Text style={styles.miniLastBooking}>
-                                            Last Booking: {item.lastBookingDate}
-                                        </Text> */}
-
-                                        {availabilityText && (
-                                            <Text
-                                                style={[
-                                                    styles.miniAvailabilityText,
-                                                    availabilityText === 'Not available today' &&
-                                                    styles.miniUnavailableText,
-                                                ]}
-                                            >
-                                                {availabilityText}
+                                            <Text style={styles.miniAvailabilityText}>
+                                                Completed Bookings: {item.jobsCompleted}
                                             </Text>
                                         )}
 
-                                        <TouchableOpacity
-                                            onPress={() => openProfessionalModal(item)}
-                                        >
-                                            <Text style={styles.miniViewText}>
-                                                View Details
+                                        {item.isAny && (
+                                            <Text style={styles.miniAvailabilityText}>
+                                                We'll assign an available professional
                                             </Text>
-                                        </TouchableOpacity>
+                                        )}
+
+                                        <Text style={styles.miniViewText}>
+                                            {isSelected ? 'Selected' : 'Select'}
+                                        </Text>
                                     </TouchableOpacity>
                                 </View>
                             );
@@ -2749,7 +2849,9 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
                                                 value
                                             ),
                                         date,
-                                        item.time
+                                        item.time,
+                                        serviceId,
+                                        hours
                                     )}
 
                                 </View>
@@ -3034,7 +3136,9 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
                                                 value
                                             ),
                                         slot.date,
-                                        slot.time
+                                        slot.time,
+                                        serviceId,
+                                        Number(slot.hours) || 1
                                     )}
 
                                 </View>
@@ -4461,7 +4565,7 @@ const SelectSlotScreenV1 = ({ navigation, route }) => {
 
                                 setShowPaymentModal(false);
 
-                                
+
 
                                 navigation.replace(
                                     'BookingConfirmationScreen',

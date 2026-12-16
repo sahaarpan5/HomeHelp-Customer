@@ -87,6 +87,13 @@ const DashboardScreen = ({ navigation }) => {
     const [selectedState, setSelectedState] = useState(null);
     const [selectedCity, setSelectedCity] = useState(null);
 
+
+    const filteredSearchServices = searchText.trim().length > 0
+        ? allServices.filter(item =>
+            item.name?.toLowerCase().includes(searchText.trim().toLowerCase())
+        )
+        : [];
+
     const serviceAreas = [
         {
             state: 'West Bengal',
@@ -1152,6 +1159,13 @@ const DashboardScreen = ({ navigation }) => {
             setFirstName(profileFirstName);
             setLastName(profileLastName);
             setPhone(profilePhone);
+            await AsyncStorage.multiSet([
+                ['profileFirstName', profileFirstName],
+                ['profileLastName', profileLastName],
+                ['profileEmail', profileEmail],
+                ['profilePhone', profilePhone],
+                ['profileGender', profileGender],
+            ]);
 
 
             // ==============================
@@ -1922,6 +1936,18 @@ const DashboardScreen = ({ navigation }) => {
                                 )}
                             />
 
+                            <TouchableOpacity
+                                style={styles.addNewLocationButton}
+                                activeOpacity={0.8}
+                                onPress={() => {
+                                    setShowLocationModal(false);
+                                    navigation.navigate('AddAddressScreen');
+                                }}
+                            >
+                                <Text style={styles.addNewLocationIcon}>＋</Text>
+                                <Text style={styles.addNewLocationText}>Add New Location</Text>
+                            </TouchableOpacity>
+
                         </View>
                     </TouchableWithoutFeedback>
                 </View>
@@ -2544,6 +2570,112 @@ const DashboardScreen = ({ navigation }) => {
                                     </TouchableOpacity>
                                 )}
                             </Animated.View>
+
+                            {/* Search Results */}
+                            {searchText.trim().length > 0 && (
+                                <View style={styles.searchResultsContainer}>
+                                    {/* Results Header */}
+                                    <View style={styles.searchResultsHeader}>
+                                        <View>
+                                            <Text style={styles.searchResultsTitle}>
+                                                {filteredSearchServices.length > 0
+                                                    ? 'Services for you'
+                                                    : 'No services found'}
+                                            </Text>
+
+                                            <Text style={styles.searchResultsSubtitle}>
+                                                {filteredSearchServices.length > 0
+                                                    ? 'Choose a service to get started'
+                                                    : 'Try searching with another service name'}
+                                            </Text>
+                                        </View>
+
+                                        {filteredSearchServices.length > 0 && (
+                                            <View style={styles.searchCountBadge}>
+                                                <Text style={styles.searchCountText}>
+                                                    {filteredSearchServices.length}
+                                                </Text>
+                                            </View>
+                                        )}
+                                    </View>
+
+                                    {filteredSearchServices.length > 0 ? (
+                                        filteredSearchServices.map((item, index) => (
+                                            <TouchableOpacity
+                                                key={String(item.id)}
+                                                style={[
+                                                    styles.searchResultItem,
+                                                    index === filteredSearchServices.length - 1 &&
+                                                    styles.searchResultLastItem,
+                                                ]}
+                                                activeOpacity={0.8}
+                                                onPress={() => {
+                                                    setSearchText('');
+                                                    setIsSearchFocused(false);
+
+                                                    navigation.navigate('ServiceBookingScreen', {
+                                                        serviceId: item.id,
+                                                        customername: `${firstName} ${lastName}`.trim(),
+                                                        customemob: phone,
+                                                    });
+                                                }}
+                                            >
+                                                {/* Service Icon */}
+                                                <View style={styles.searchResultIconBox}>
+                                                    <CachedImage
+                                                        uri={item?.icon?.uri}
+                                                        style={styles.searchResultIcon}
+                                                        resizeMode="contain"
+                                                    />
+                                                </View>
+
+                                                {/* Service Details */}
+                                                <View style={styles.searchResultDetails}>
+                                                    <Text
+                                                        style={styles.searchResultName}
+                                                        numberOfLines={1}
+                                                    >
+                                                        {item.name}
+                                                    </Text>
+
+                                                    <Text style={styles.searchResultDescription}>
+                                                        Explore this service
+                                                    </Text>
+                                                </View>
+
+                                                {/* Arrow */}
+                                                <View style={styles.searchResultArrowBox}>
+                                                    <Text style={styles.searchResultArrow}>›</Text>
+                                                </View>
+                                            </TouchableOpacity>
+                                        ))
+                                    ) : (
+                                        <View style={styles.noSearchResult}>
+                                            <View style={styles.noSearchIconBox}>
+                                                <Text style={styles.noSearchIcon}>⌕</Text>
+                                            </View>
+
+                                            <Text style={styles.noSearchResultTitle}>
+                                                Oops! No matching services
+                                            </Text>
+
+                                            <Text style={styles.noSearchResultText}>
+                                                We couldn't find "{searchText}". Try another keyword.
+                                            </Text>
+
+                                            <TouchableOpacity
+                                                style={styles.clearSearchButton}
+                                                activeOpacity={0.8}
+                                                onPress={() => setSearchText('')}
+                                            >
+                                                <Text style={styles.clearSearchButtonText}>
+                                                    Clear Search
+                                                </Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    )}
+                                </View>
+                            )}
 
                             {/* Offers Auto Scroller */}
                             <View style={styles.offersContainer}>
@@ -4742,6 +4874,198 @@ const styles = StyleSheet.create({
         flexWrap: 'wrap',
         gap: 8,
         marginBottom: 6,
+    },
+    addNewLocationButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#76577F',
+        paddingVertical: 14,
+        borderRadius: 12,
+        marginTop: 15,
+        marginBottom: 10,
+    },
+
+    addNewLocationIcon: {
+        color: '#FFFFFF',
+        fontSize: 23,
+        fontWeight: '600',
+        marginRight: 8,
+    },
+
+    addNewLocationText: {
+        color: '#FFFFFF',
+        fontSize: 15,
+        fontWeight: '700',
+    },
+    // Search Results UI
+    searchResultsContainer: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 18,
+        marginTop: -10,
+        marginBottom: 20,
+        paddingHorizontal: 14,
+        paddingTop: 16,
+        paddingBottom: 6,
+        borderWidth: 1,
+        borderColor: '#F0E5FC',
+        shadowColor: '#6B3FA0',
+        shadowOffset: {
+            width: 0,
+            height: 5,
+        },
+        shadowOpacity: 0.10,
+        shadowRadius: 12,
+        elevation: 5,
+        zIndex: 999,
+    },
+
+    searchResultsHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 10,
+        paddingHorizontal: 3,
+    },
+
+    searchResultsTitle: {
+        fontSize: 16,
+        fontWeight: '800',
+        color: '#2D1B4E',
+    },
+
+    searchResultsSubtitle: {
+        fontSize: 11,
+        color: '#9585A5',
+        marginTop: 4,
+    },
+
+    searchCountBadge: {
+        minWidth: 28,
+        height: 28,
+        borderRadius: 14,
+        backgroundColor: '#F1E5FF',
+        justifyContent: 'center',
+        alignItems: 'center',
+        paddingHorizontal: 8,
+    },
+
+    searchCountText: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#8B4CCB',
+    },
+
+    searchResultItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 11,
+        paddingHorizontal: 5,
+        borderBottomWidth: 1,
+        borderBottomColor: '#F5F0FA',
+    },
+
+    searchResultLastItem: {
+        borderBottomWidth: 0,
+    },
+
+    searchResultIconBox: {
+        width: 48,
+        height: 48,
+        borderRadius: 15,
+        backgroundColor: '#F5EDFF',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 12,
+    },
+
+    searchResultIcon: {
+        width: 29,
+        height: 29,
+    },
+
+    searchResultDetails: {
+        flex: 1,
+        justifyContent: 'center',
+    },
+
+    searchResultName: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: '#302044',
+    },
+
+    searchResultDescription: {
+        fontSize: 11,
+        color: '#A092B0',
+        marginTop: 4,
+    },
+
+    searchResultArrowBox: {
+        width: 30,
+        height: 30,
+        borderRadius: 10,
+        backgroundColor: '#F8F2FF',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginLeft: 8,
+    },
+
+    searchResultArrow: {
+        fontSize: 24,
+        lineHeight: 27,
+        color: '#9855D5',
+        fontWeight: '500',
+    },
+
+    // Empty Search State
+    noSearchResult: {
+        alignItems: 'center',
+        paddingVertical: 24,
+        paddingHorizontal: 15,
+    },
+
+    noSearchIconBox: {
+        width: 58,
+        height: 58,
+        borderRadius: 20,
+        backgroundColor: '#F5EDFF',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: 12,
+    },
+
+    noSearchIcon: {
+        fontSize: 35,
+        color: '#A66BD6',
+    },
+
+    noSearchResultTitle: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: '#352247',
+        marginBottom: 6,
+    },
+
+    noSearchResultText: {
+        fontSize: 12,
+        color: '#9688A3',
+        textAlign: 'center',
+        lineHeight: 18,
+    },
+
+    clearSearchButton: {
+        marginTop: 15,
+        paddingHorizontal: 22,
+        paddingVertical: 9,
+        borderRadius: 20,
+        backgroundColor: '#8F4CCB',
+    },
+
+    clearSearchButtonText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#FFFFFF',
     },
 });
 

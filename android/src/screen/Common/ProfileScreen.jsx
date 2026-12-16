@@ -83,16 +83,16 @@ const ProfileScreen = ({ navigation }) => {
         //     color: COLORS.gold,
         //     onPress: () => navigation.navigate('WalletScreen'),
         // },
-        // {
-        //     id: '2',
-        //     icon: require('../../asset/star-outline.png'),
-        //     title: 'My Ratings',
-        //     subtitle: 'View your ratings and reviews',
-        //     color: COLORS.orange,
-        //     onPress: () => navigation.navigate('MyRatingsScreen'),
+        {
+            id: '2',
+            icon: require('../../asset/star-outline.png'),
+            title: 'My Ratings',
+            subtitle: 'View your ratings and reviews',
+            color: COLORS.orange,
+            onPress: () => navigation.navigate('MyRatingsScreen'),
 
 
-        // },
+        },
         {
             id: '3',
             icon: require('../../asset/location-outline.png'),

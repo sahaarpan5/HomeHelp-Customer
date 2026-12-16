@@ -11,6 +11,7 @@ import {
     Animated,
     Alert,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 
 const { width, height } = Dimensions.get('window');
@@ -18,53 +19,40 @@ const { width, height } = Dimensions.get('window');
 const MyRatingsScreen = ({ navigation }) => {
     // States
     const [isLoading, setIsLoading] = useState(false);
+    const [ratingData, setRatingData] = useState({
+        averageRating: 0,
+        totalReviews: 0,
+        reviews: [],
+    });
 
     // Animation values
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const slideAnim = useRef(new Animated.Value(30)).current;
 
     const COLORS = {
-         gold: '#76577F',
-        goldLight: '#76577F',
-        goldDark: '#C4B0D3',
-        goldFade: 'rgba(179, 154, 199, 0.1)',
+        primary: '#D8B4FE',
+        secondary: '#A855F7',
+        primaryLight: '#E9D5FF',
+        primaryDark: '#C084FC',
+        primaryFade: 'rgba(216, 180, 254, 0.1)',
         white: '#FFFFFF',
-        dark: '#1A1A1A',
-        textLight: '#666666',
-        lightBg: '#F8F6F0',
-        border: '#E8E3D8',
+        dark: '#2D1B4E',
+        textLight: '#6B5B7A',
+        lightBg: '#FAF5FF',
+        border: '#EDE0FF',
         success: '#2ECC71',
-        purple: '#6C5CE7',
-        pink: '#FD79A8',
-        blue: '#0984E3',
+        purple: '#A855F7',
+        pink: '#D8B4FE',
+        blue: '#A855F7',
         green: '#00B894',
         red: '#E17055',
         orange: '#FDCB6E',
         warning: '#F39C12',
-        txtColor: '#403746',
+        txtColor: '#2D1B4E',
     };
 
     // Sample rating data
-    const ratingData = {
-        averageRating: 4.8,
-        totalRatings: 45,
-        distribution: {
-            5: 32,
-            4: 8,
-            3: 3,
-            2: 1,
-            1: 1,
-        },
-    };
 
-    // Rating breakdown items
-    const ratingBreakdown = [
-        { stars: 5, count: 32, percentage: 71 },
-        { stars: 4, count: 8, percentage: 18 },
-        { stars: 3, count: 3, percentage: 7 },
-        { stars: 2, count: 1, percentage: 2 },
-        { stars: 1, count: 1, percentage: 2 },
-    ];
 
     const starImages = {
         full: require('../../asset/star-fill.png'),
@@ -93,7 +81,7 @@ const MyRatingsScreen = ({ navigation }) => {
             icon: require('../../asset/handshake.png'),
             title: 'Respect',
             description: 'Treat professionals with dignity and respect. A kind word can make their day.',
-            color: COLORS.gold,
+            color: COLORS.primary,
         },
     ];
 
@@ -122,6 +110,9 @@ const MyRatingsScreen = ({ navigation }) => {
     ];
 
     useEffect(() => {
+
+        fetchMyRatings();
+
         Animated.parallel([
             Animated.timing(fadeAnim, {
                 toValue: 1,
@@ -136,20 +127,67 @@ const MyRatingsScreen = ({ navigation }) => {
         ]).start();
     }, []);
 
-    // const renderStars = (count) => {
-    //     const stars = [];
-    //     for (let i = 0; i < 5; i++) {
-    //         stars.push(
-    //             <Ionicons
-    //                 key={i}
-    //                 name={i < count ? 'star' : 'star-outline'}
-    //                 size={16}
-    //                 color={i < count ? COLORS.orange : '#D4D4D4'}
-    //             />
-    //         );
-    //     }
-    //     return stars;
-    // };
+
+
+    const fetchMyRatings = async () => {
+        try {
+            setIsLoading(true);
+
+            const token = await AsyncStorage.getItem('token');
+
+            if (!token) {
+                Alert.alert('Session expired', 'Please log in again.');
+                return;
+            }
+
+            const response = await fetch(
+                'https://www.geniushomehelp.com/api/Customer/my-ratings',
+                {
+                    method: 'GET',
+                    headers: {
+                        Accept: '*/*',
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error(`Request failed (${response.status})`);
+            }
+
+            const result = await response.json();
+
+            setRatingData({
+                averageRating: Number(result?.averageRating || 0),
+                totalReviews: Number(result?.totalReviews || 0),
+                reviews: Array.isArray(result?.reviews)
+                    ? result.reviews
+                    : [],
+            });
+
+        } catch (error) {
+            console.log('My ratings API error:', error);
+            Alert.alert('Error', 'Unable to load ratings. Please try again.');
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const ratingBreakdown = [5, 4, 3, 2, 1].map((stars) => {
+        const count = ratingData.reviews.filter(
+            item => Number(item.rating) === stars
+        ).length;
+
+        const percentage = ratingData.totalReviews > 0
+            ? (count / ratingData.totalReviews) * 100
+            : 0;
+
+        return {
+            stars,
+            count,
+            percentage,
+        };
+    });
 
     const renderStars = (rating, size = 16) => {
         const stars = [];
@@ -187,7 +225,7 @@ const MyRatingsScreen = ({ navigation }) => {
 
     return (
         <View style={styles.container}>
-            <StatusBar barStyle="light-content" backgroundColor="#d6bceb" />
+            <StatusBar barStyle="dark-content" backgroundColor="#D8B4FE" />
 
             {/* Header - Left Aligned */}
             <View style={styles.header}>
@@ -223,42 +261,109 @@ const MyRatingsScreen = ({ navigation }) => {
                 {/* Rating Summary */}
                 <View style={styles.ratingSummaryCard}>
                     <View style={styles.ratingSummaryLeft}>
-                        <Text style={styles.averageRating}>{ratingData.averageRating}</Text>
+                        <Text style={styles.averageRating}>
+                            {ratingData.averageRating.toFixed(1)}
+                        </Text>
+
                         <View style={styles.starsContainer}>
-                            {renderStars(Math.round(ratingData.averageRating))}
+                            {renderStars(ratingData.averageRating)}
                         </View>
-                        <Text style={styles.totalRatings}>{ratingData.totalRatings} ratings</Text>
+
+                        <Text style={styles.totalRatings}>
+                            {ratingData.totalReviews} Reviews
+                        </Text>
                     </View>
+
                     <View style={styles.ratingSummaryRight}>
                         {ratingBreakdown.map((item) => (
                             <View key={item.stars} style={styles.ratingBarRow}>
                                 <View style={styles.ratingBarLabel}>
-                                    <Text style={styles.ratingBarStar}>{item.stars}</Text>
+                                    <Text style={styles.ratingBarStar}>
+                                        {item.stars}
+                                    </Text>
 
                                     <Image
-                                        source={require('../../asset/star-fill.png')} // Update the path as needed
+                                        source={require('../../asset/star-fill.png')}
                                         style={{
                                             width: 12,
                                             height: 12,
                                             resizeMode: 'contain',
-                                            tintColor: COLORS.orange
-
-
+                                            tintColor: COLORS.orange,
                                         }}
                                     />
                                 </View>
+
                                 <View style={styles.ratingBarTrack}>
                                     <View
                                         style={[
                                             styles.ratingBarFill,
-                                            { width: `${item.percentage}%` }
+                                            { width: `${item.percentage}%` },
                                         ]}
                                     />
                                 </View>
-                                <Text style={styles.ratingBarCount}>{item.count}</Text>
+
+                                <Text style={styles.ratingBarCount}>
+                                    {item.count}
+                                </Text>
                             </View>
                         ))}
                     </View>
+                </View>
+
+                <View style={styles.reviewsContainer}>
+                    <Text style={styles.reviewsTitle}>Reviews</Text>
+
+                    {isLoading ? (
+                        <Text style={styles.noReviewsText}>Loading reviews...</Text>
+                    ) : ratingData.reviews.length > 0 ? (
+                        ratingData.reviews.map((review) => (
+                            <View
+                                key={review.reviewId}
+                                style={styles.reviewCard}
+                            >
+                                <View style={styles.reviewHeader}>
+                                    <View style={{ flex: 1 }}>
+                                        <Text style={styles.reviewServiceName}>
+                                            {review.serviceName}
+                                        </Text>
+
+                                        <Text style={styles.reviewDate}>
+                                            Service Date: {review.serviceDate || '--'}
+                                        </Text>
+                                    </View>
+
+                                    <View style={styles.reviewRating}>
+                                        <Image
+                                            source={require('../../asset/star-fill.png')}
+                                            style={styles.reviewStar}
+                                        />
+
+                                        <Text style={styles.reviewRatingText}>
+                                            {review.rating}/5
+                                        </Text>
+                                    </View>
+                                </View>
+
+                                <Text style={styles.reviewComment}>
+                                    {review.comment || 'No comments provided.'}
+                                </Text>
+
+                                <Text style={styles.reviewSubmittedDate}>
+                                    Reviewed on: {
+                                        review.reviewedDate
+                                            ? new Date(review.reviewedDate).toLocaleDateString('en-IN')
+                                            : '--'
+                                    }
+                                </Text>
+                            </View>
+                        ))
+                    ) : (
+                        <View style={styles.noReviewsContainer}>
+                            <Text style={styles.noReviewsText}>
+                                No reviews available yet.
+                            </Text>
+                        </View>
+                    )}
                 </View>
 
                 {/* How Can I Be a 5 Star Customer? */}
@@ -313,7 +418,7 @@ const MyRatingsScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: '#FAF5FF',
     },
     header: {
         flexDirection: 'row',
@@ -321,18 +426,18 @@ const styles = StyleSheet.create({
         paddingHorizontal: 20,
         paddingTop: 50,
         paddingBottom: 16,
-        backgroundColor: '#d6bceb',
+        backgroundColor: '#D8B4FE',
         borderBottomWidth: 1,
-        borderBottomColor: 'rgba(255,255,255,0.1)',
+        borderBottomColor: '#F0E6FF',
     },
     backButton: {
         padding: 4,
         marginRight: 12,
     },
     headerTitle: {
-        fontSize: 18,
+        fontSize: 20,
         fontWeight: '700',
-        color: '#403746',
+        color: '#2D1B4E',
         flex: 1,
     },
     content: {
@@ -347,7 +452,7 @@ const styles = StyleSheet.create({
         padding: 16,
         borderRadius: 14,
         borderWidth: 1,
-        borderColor: '#F0EDE8',
+        borderColor: '#EDE0FF',
         shadowColor: 'rgba(0,0,0,0.04)',
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.05,
@@ -360,12 +465,12 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         paddingRight: 16,
         borderRightWidth: 1,
-        borderRightColor: '#F0EDE8',
+        borderRightColor: '#EDE0FF',
     },
     averageRating: {
         fontSize: 40,
         fontWeight: '700',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
     },
     starsContainer: {
         flexDirection: 'row',
@@ -373,7 +478,7 @@ const styles = StyleSheet.create({
     },
     totalRatings: {
         fontSize: 13,
-        color: '#666666',
+        color: '#6B5B7A',
         marginTop: 4,
     },
     ratingSummaryRight: {
@@ -394,25 +499,25 @@ const styles = StyleSheet.create({
     ratingBarStar: {
         fontSize: 12,
         fontWeight: '600',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
         marginRight: 2,
     },
     ratingBarTrack: {
         flex: 1,
         height: 6,
-        backgroundColor: '#F0EDE8',
+        backgroundColor: '#EDE0FF',
         borderRadius: 3,
         marginHorizontal: 8,
         overflow: 'hidden',
     },
     ratingBarFill: {
         height: '100%',
-        backgroundColor: '#76577F',
+        backgroundColor: '#A855F7',
         borderRadius: 3,
     },
     ratingBarCount: {
         fontSize: 12,
-        color: '#666666',
+        color: '#6B5B7A',
         width: 20,
         textAlign: 'right',
     },
@@ -423,7 +528,7 @@ const styles = StyleSheet.create({
     tipsTitle: {
         fontSize: 17,
         fontWeight: '700',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
         marginBottom: 12,
     },
     tipCard: {
@@ -434,7 +539,7 @@ const styles = StyleSheet.create({
         borderRadius: 12,
         marginBottom: 10,
         borderWidth: 1,
-        borderColor: '#F0EDE8',
+        borderColor: '#EDE0FF',
     },
     tipIcon: {
         width: 44,
@@ -450,11 +555,11 @@ const styles = StyleSheet.create({
     tipTitle: {
         fontSize: 15,
         fontWeight: '600',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
     },
     tipDescription: {
         fontSize: 13,
-        color: '#666666',
+        color: '#6B5B7A',
         marginTop: 2,
         lineHeight: 18,
     },
@@ -465,7 +570,7 @@ const styles = StyleSheet.create({
     calculationTitle: {
         fontSize: 17,
         fontWeight: '700',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
         marginBottom: 12,
     },
     calculationItem: {
@@ -476,13 +581,13 @@ const styles = StyleSheet.create({
         borderRadius: 12,
         marginBottom: 10,
         borderWidth: 1,
-        borderColor: '#F0EDE8',
+        borderColor: '#EDE0FF',
     },
     calculationNumber: {
         width: 32,
         height: 32,
         borderRadius: 16,
-        backgroundColor: '#76577F',
+        backgroundColor: '#D8B4FE',
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: 14,
@@ -498,15 +603,103 @@ const styles = StyleSheet.create({
     calculationItemTitle: {
         fontSize: 14,
         fontWeight: '600',
-        color: '#1A1A1A',
+        color: '#2D1B4E',
     },
     calculationItemDescription: {
         fontSize: 12,
-        color: '#666666',
+        color: '#6B5B7A',
         marginTop: 2,
     },
     footerSpacer: {
         height: 20,
+    },
+
+    reviewsContainer: {
+        marginTop: 22,
+    },
+
+    reviewsTitle: {
+        fontSize: 17,
+        fontWeight: '700',
+        color: '#2D1B4E',
+        marginBottom: 12,
+    },
+
+    reviewCard: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        padding: 14,
+        marginBottom: 10,
+        borderWidth: 1,
+        borderColor: '#EDE0FF',
+    },
+
+    reviewHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+
+    reviewServiceName: {
+        fontSize: 15,
+        fontWeight: '700',
+        color: '#2D1B4E',
+    },
+
+    reviewDate: {
+        fontSize: 11,
+        color: '#8B7C9B',
+        marginTop: 4,
+    },
+
+    reviewRating: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#FFF8E5',
+        paddingHorizontal: 9,
+        paddingVertical: 5,
+        borderRadius: 8,
+    },
+
+    reviewStar: {
+        width: 14,
+        height: 14,
+        resizeMode: 'contain',
+        tintColor: '#F5A623',
+        marginRight: 4,
+    },
+
+    reviewRatingText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#2D1B4E',
+    },
+
+    reviewComment: {
+        fontSize: 13,
+        color: '#6B5B7A',
+        marginTop: 12,
+        lineHeight: 19,
+    },
+
+    reviewSubmittedDate: {
+        fontSize: 11,
+        color: '#9E8FB0',
+        marginTop: 10,
+    },
+
+    noReviewsContainer: {
+        backgroundColor: '#FFFFFF',
+        padding: 20,
+        borderRadius: 12,
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: '#EDE0FF',
+    },
+
+    noReviewsText: {
+        fontSize: 13,
+        color: '#8B7C9B',
     },
 });
 

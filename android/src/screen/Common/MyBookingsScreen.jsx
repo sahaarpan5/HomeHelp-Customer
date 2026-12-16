@@ -488,6 +488,29 @@ const MyBookingsScreen = ({ navigation }) => {
         feedback: item.feedback || '',
     });
 
+
+    const handleRebook = async (item) => {
+        try {
+            const firstName =
+                (await AsyncStorage.getItem('profileFirstName')) || '';
+
+            const lastName =
+                (await AsyncStorage.getItem('profileLastName')) || '';
+
+            const phone =
+                (await AsyncStorage.getItem('profilePhone')) || '';
+
+            navigation.navigate('ServiceBookingScreen', {
+                serviceId: item.serviceId,
+                customername: `${firstName} ${lastName}`.trim(),
+                customemob: phone,
+            });
+        } catch (error) {
+            console.log('Rebook navigation error:', error);
+            Alert.alert('Error', 'Unable to proceed with rebooking.');
+        }
+    };
+
     const fetchPreviousBookings = async (page = 1, append = false) => {
         if (loadingPrevious || loadingMorePrevious) return;
 
@@ -524,6 +547,7 @@ const MyBookingsScreen = ({ navigation }) => {
             }
 
             const responseData = await response.json();
+            console.log('Previous bookings response:', responseData);
 
             const records = Array.isArray(responseData)
                 ? responseData
@@ -820,18 +844,8 @@ const MyBookingsScreen = ({ navigation }) => {
 
                 <View style={styles.bookingRating}>
 
-                    <Image
-                        source={require('../../asset/star-fill.png')} // Update the path as needed
-                        style={{
-                            width: 16,
-                            height: 16,
-                            resizeMode: 'contain',
-                            tintColor: COLORS.orange
-
-
-                        }}
-                    />
-                    <Text style={styles.bookingRatingText}>{item.rating}</Text>
+                    
+                  
                     <Text style={styles.bookingPrice}>{item.price}</Text>
                 </View>
 
@@ -840,7 +854,8 @@ const MyBookingsScreen = ({ navigation }) => {
                 )}
 
                 <View style={styles.bookingActions}>
-                    <TouchableOpacity style={styles.rebookButton}>
+                    <TouchableOpacity style={styles.rebookButton}
+                    onPress={() => handleRebook(item)}>
 
                         <Image
                             source={require('../../asset/refresh.png')} // Update the path as needed
@@ -855,21 +870,7 @@ const MyBookingsScreen = ({ navigation }) => {
                         />
                         <Text style={styles.rebookButtonText}>Rebook</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.feedbackButton}>
-
-                        <Image
-                            source={require('../../asset/feedback.png')} // Update the path as needed
-                            style={{
-                                width: 18,
-                                height: 18,
-                                resizeMode: 'contain',
-                                tintColor: COLORS.txtColor
-
-
-                            }}
-                        />
-                        <Text style={styles.feedbackButtonText}>Feedback</Text>
-                    </TouchableOpacity>
+                    
                 </View>
             </View>
         </TouchableOpacity>
